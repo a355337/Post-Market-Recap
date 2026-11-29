@@ -180,6 +180,7 @@ def collect_sources(
     twelve_data_api_key: str = "",
     requester: FetchBytes = fetch_bytes,
     subject: str = "",
+    subjects: tuple[str, ...] = (),
 ) -> tuple[list[SourceItem], list[str]]:
     collected: list[SourceItem] = []
     issues: list[str] = []
@@ -190,10 +191,13 @@ def collect_sources(
         except (OSError, TimeoutError, ValueError, ET.ParseError) as error:
             issues.append(f"{source_name}: {type(error).__name__}: {error}")
 
-    if subject:
+    search_subjects = tuple(
+        query for query in (subject, *subjects) if query.strip()
+    )
+    for search_subject in search_subjects:
         search_query = urllib.parse.urlencode(
             {
-                "q": subject,
+                "q": search_subject,
                 "hl": "zh-TW",
                 "gl": "TW",
                 "ceid": "TW:zh-Hant",

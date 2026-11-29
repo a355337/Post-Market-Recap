@@ -2,7 +2,9 @@ name: Generate and publish podcast
 
 on:
   schedule:
-    - cron: "0 22 * * 0-4"
+    # 22:00 UTC is 06:00 the following day in Taipei; 09:00 UTC is 17:00.
+    - cron: "0 22 * * *"
+    - cron: "0 9 * * *"
   workflow_dispatch:
     inputs:
       subject:
@@ -54,9 +56,18 @@ jobs:
           SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
           SUBJECT: ${{ inputs.subject }}
           MINUTE: ${{ inputs.minute || '30' }}
+          SCHEDULE_CRON: ${{ github.event.schedule }}
         run: |
           if [[ "$GITHUB_EVENT_NAME" == "schedule" ]]; then
-            python podcast.py --once --yes
+            if [[ "$SCHEDULE_CRON" == "0 22 * * *" ]]; then
+              market_session="us"
+            elif [[ "$SCHEDULE_CRON" == "0 9 * * *" ]]; then
+              market_session="tw"
+            else
+              echo "Unknown schedule cron: $SCHEDULE_CRON" >&2
+              exit 1
+            fi
+            python podcast.py --once --yes --market-session "$market_session"
           else
             python podcast.py --subject "$SUBJECT" --minute "$MINUTE" --yes
           fi
