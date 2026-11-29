@@ -13,8 +13,11 @@ from xml.etree import ElementTree as ET
 
 ITUNES_NS = "http://www.itunes.com/dtds/podcast-1.0.dtd"
 ATOM_NS = "http://www.w3.org/2005/Atom"
+PODCAST_NS = "https://podcastindex.org/namespace/1.0"
+PODCAST_GUID = "c9d40775-8f3d-5b2a-9c61-e0a2b472f836"
 ET.register_namespace("itunes", ITUNES_NS)
 ET.register_namespace("atom", ATOM_NS)
+ET.register_namespace("podcast", PODCAST_NS)
 
 
 def _tag(namespace: str, name: str) -> str:
@@ -131,7 +134,8 @@ def _write_rss(
     ET.SubElement(channel, "title").text = "台灣上班日美股財經 Podcast"
     ET.SubElement(channel, "link").text = base_url
     ET.SubElement(channel, "description").text = (
-        "每集整理美股市場、總體經濟與重要企業消息，提供繁體中文音訊節目。"
+        "每日以繁體中文整理美股與台股市場動態、總體經濟數據及重要企業消息，"
+        "補充市場背景與可能影響，協助通勤中的聽眾掌握投資資訊。"
     )
     ET.SubElement(channel, "language").text = "zh-TW"
     ET.SubElement(
@@ -140,6 +144,10 @@ def _write_rss(
         {"href": feed_url, "rel": "self", "type": "application/rss+xml"},
     )
     ET.SubElement(channel, _tag(ITUNES_NS, "author")).text = author
+    ET.SubElement(channel, _tag(PODCAST_NS, "guid")).text = PODCAST_GUID
+    ET.SubElement(
+        channel, _tag(PODCAST_NS, "locked"), {"owner": email}
+    ).text = "yes"
     ET.SubElement(channel, _tag(ITUNES_NS, "owner"))
     owner = channel.find(_tag(ITUNES_NS, "owner"))
     if owner is not None:
