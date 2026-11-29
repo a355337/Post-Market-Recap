@@ -33,6 +33,30 @@ def _png_chunk(kind: bytes, data: bytes) -> bytes:
     )
 
 
+def _ensure_srgb_chunk(path: Path) -> None:
+    image = path.read_bytes()
+    if not image.startswith(b"\x89PNG\r\n\x1a\n"):
+        return
+
+    offset = 8
+    has_color_metadata = False
+    while offset + 12 <= len(image):
+        length = struct.unpack(">I", image[offset : offset + 4])[0]
+        end = offset + length + 12
+        if end > len(image):
+            return
+        kind = image[offset + 4 : offset + 8]
+        if kind in (b"sRGB", b"iCCP", b"gAMA", b"cHRM"):
+            has_color_metadata = True
+        if kind in (b"PLTE", b"IDAT"):
+            if not has_color_metadata:
+                path.write_bytes(
+                    image[:offset] + _png_chunk(b"sRGB", b"\x00") + image[offset:]
+                )
+            return
+        offset = end
+
+
 def _create_default_cover(path: Path) -> None:
     size = 1400
     pixels = bytearray()
@@ -70,6 +94,7 @@ def _create_default_cover(path: Path) -> None:
     image = (
         b"\x89PNG\r\n\x1a\n"
         + _png_chunk(b"IHDR", struct.pack(">2I5B", size, size, 8, 2, 0, 0, 0))
+        + _png_chunk(b"sRGB", b"\x00")
         + _png_chunk(b"IDAT", zlib.compress(bytes(pixels), level=9))
         + _png_chunk(b"IEND", b"")
     )
@@ -224,6 +249,8 @@ def publish(
     cover_path = site_dir / "cover.png"
     if not cover_path.is_file():
         _create_default_cover(cover_path)
+    else:
+        _ensure_srgb_chunk(cover_path)
 
     audio_paths = _write_rss(
         site_dir,

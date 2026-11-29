@@ -11,6 +11,39 @@ from publish_podcast import ITUNES_NS, PODCAST_GUID, PODCAST_NS, publish
 
 
 class PublishPodcastTests(unittest.TestCase):
+    def test_adds_srgb_metadata_to_existing_unprofiled_artwork(self) -> None:
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            audio_dir = root / "output"
+            site_dir = root / "site"
+            audio_dir.mkdir()
+            publish(
+                audio_dir,
+                site_dir,
+                "https://example.github.io/podcast",
+                "Podcast Author",
+                "author@example.com",
+            )
+
+            cover_path = site_dir / "cover.png"
+            original_cover = cover_path.read_bytes()
+            srgb_chunk = b"\x00\x00\x00\x01sRGB\x00"
+            chunk_offset = original_cover.index(srgb_chunk)
+            legacy_cover = (
+                original_cover[:chunk_offset] + original_cover[chunk_offset + 13 :]
+            )
+            cover_path.write_bytes(legacy_cover)
+
+            publish(
+                audio_dir,
+                site_dir,
+                "https://example.github.io/podcast",
+                "Podcast Author",
+                "author@example.com",
+            )
+
+            self.assertEqual(cover_path.read_bytes(), original_cover)
+
     def test_publishes_audio_and_spotify_compatible_feed(self) -> None:
         with TemporaryDirectory() as directory:
             root = Path(directory)
@@ -36,6 +69,15 @@ class PublishPodcastTests(unittest.TestCase):
             cover = (site_dir / "cover.png").read_bytes()
             self.assertTrue(cover.startswith(b"\x89PNG"))
             self.assertEqual(struct.unpack(">2I", cover[16:24]), (1400, 1400))
+            self.assertIn(b"\x00\x00\x00\x01sRGB\x00", cover)
+            self.assertEqual(cover[25], 2)
+            chunk_types = []
+            offset = 8
+            while offset + 12 <= len(cover):
+                length = struct.unpack(">I", cover[offset : offset + 4])[0]
+                chunk_types.append(cover[offset + 4 : offset + 8])
+                offset += length + 12
+            self.assertNotIn(b"tRNS", chunk_types)
             root_element = ET.parse(site_dir / "feed.xml").getroot()
             channel = root_element.find("channel")
             self.assertIsNotNone(channel)
