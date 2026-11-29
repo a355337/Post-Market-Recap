@@ -205,6 +205,23 @@ def is_taiwan_workday(day: date) -> bool:
     return day not in taiwan_holidays
 
 
+def is_market_workday(day: date, market_session: str) -> bool:
+    if market_session == "tw":
+        return is_taiwan_workday(day)
+    if market_session == "us":
+        if day.weekday() >= 5:
+            return False
+        return day not in holidays.NYSE(years=[day.year])
+    raise ValueError(f"Unknown market session: {market_session}")
+
+
+def next_market_workday(day: date, market_session: str) -> date:
+    candidate = day
+    while not is_market_workday(candidate, market_session):
+        candidate += timedelta(days=1)
+    return candidate
+
+
 def next_run_at_or_after(now: datetime) -> datetime:
     if now.tzinfo is None:
         raise ValueError("now must be timezone-aware")
@@ -217,10 +234,26 @@ def next_run_at_or_after(now: datetime) -> datetime:
     return candidate
 
 
+def next_market_run_at_or_after(now: datetime) -> datetime:
+    if now.tzinfo is None:
+        raise ValueError("now must be timezone-aware")
+    local_now = now.astimezone(TAIPEI)
+    candidates = [
+        datetime.combine(local_now.date(), clock_time(hour), tzinfo=TAIPEI)
+        for hour in (6, 17)
+    ]
+    candidates = [candidate for candidate in candidates if candidate >= local_now]
+    if candidates:
+        return min(candidates)
+    return datetime.combine(
+        local_now.date() + timedelta(days=1), clock_time(6), tzinfo=TAIPEI
+    )
+
+
 def load_recent_episode_context(output_dir: Path, episode_date: date) -> str:
-    pattern = re.compile(r"^美股財經Podcast_(\d{8})\.txt$")
+    pattern = re.compile(r"^(?:美股|台股)財經Podcast_(\d{8})\.txt$")
     transcripts: list[tuple[date, Path]] = []
-    for path in output_dir.glob("美股財經Podcast_*.txt"):
+    for path in output_dir.glob("*財經Podcast_*.txt"):
         match = pattern.match(path.name)
         if match:
             transcript_date = datetime.strptime(match.group(1), "%Y%m%d").date()
@@ -253,6 +286,9 @@ def generate_script_section(
     topic: str,
     sources: list[SourceItem],
     recent_episode_context: str = "",
+    market_session: str = "us",
+    market_is_open: bool = True,
+    next_open_day: date | None = None,
 ) -> tuple[str, set[str]]:
     if not sources:
         raise RuntimeError(
@@ -283,8 +319,26 @@ def generate_script_section(
             "可自然承接前文並銜接後續內容；不可問候、重新自我介紹、"
             "重新介紹節目、總結全節目、告別或預告下一集。"
         )
-    prompt = f"""請為台灣聽眾撰寫一段美股財經 podcast 口播稿。
-節目日期：{episode_date.isoformat()}（台灣時間早上）
+    session_name = "美股" if market_session == "us" else "台股"
+    if market_is_open:
+        market_guidance = f"本集聚焦{session_name}最近一個交易日的收盤與相關消息。"
+    else:
+        if next_open_day is None:
+            raise ValueError("next_open_day is required when the market is closed.")
+        market_guidance = (
+            f"今天{session_name}休市，請整理來源中近期台股與美股新聞，"
+            f"並展望下一個{session_name}開盤日（{next_open_day.isoformat()}）。"
+            "不要描述成今天有交易，也不要推測未提供的行情。"
+        )
+    if section_number == 1 and market_session == "tw":
+        topic = "台股最近交易日的市場變化、重要個股與產業消息，以及對台灣投資人的影響。"
+    elif section_number == 1 and not market_is_open:
+        topic = f"台美近期新聞與下一個{session_name}開盤日的觀察重點。"
+    prompt = f"""請為台灣聽眾撰寫一段台美股財經 podcast 口播稿。
+節目日期：{episode_date.isoformat()}（台灣時間）
+市場時段：{session_name}
+市場狀態：{"有交易" if market_is_open else "休市"}
+內容方向：{market_guidance}
 本集單元：{section_number}/10「{title}」
 本段主題：{topic}
 本段在全集中的位置要求：{episode_position}
@@ -484,8 +538,11 @@ def generate_subject_report(
     return text.strip(), cited_source_ids
 
 
-def generate_episode_summary(client: Any, sections: list[str]) -> str:
-    prompt = f"""請根據以下美股盤後 podcast 逐字稿，產生一個繁體中文標題摘要。
+def generate_episode_summary(
+    client: Any, sections: list[str], market_session: str = "us"
+) -> str:
+    market_label = "美股盤後" if market_session == "us" else "台股收盤"
+    prompt = f"""請根據以下{market_label} podcast 逐字稿，產生一個繁體中文標題摘要。
 標題必須是 1 至 100 個中文字，不可加引號、空白、EP 編號或說明。
 只輸出標題；不可加入逐字稿沒有的資訊。
 
@@ -512,8 +569,11 @@ def generate_episode_summary(client: Any, sections: list[str]) -> str:
     return summary
 
 
-def generate_spotify_description(client: Any, sections: list[str]) -> str:
-    prompt = f"""請根據以下美股盤後 podcast 逐字稿，撰寫一段適合 Spotify 節目說明的繁體中文摘要。
+def generate_spotify_description(
+    client: Any, sections: list[str], market_session: str = "us"
+) -> str:
+    market_label = "美股盤後" if market_session == "us" else "台股收盤"
+    prompt = f"""請根據以下{market_label} podcast 逐字稿，撰寫一段適合 Spotify 節目說明的繁體中文摘要。
 摘要最多 1000 個中文字，簡潔說明本集涵蓋的市場焦點。只根據逐字稿，不可添加新事實。
 只輸出摘要正文，不要標題、引號、條列或 Markdown。
 
@@ -548,11 +608,14 @@ def generate_spotify_description(client: Any, sections: list[str]) -> str:
     return description
 
 
-def next_episode_number(output_dir: Path) -> int:
-    pattern = re.compile(r"^美股盤後EP(\d+)｜.*\.mp3$", re.IGNORECASE)
+def next_episode_number(output_dir: Path, market_session: str = "us") -> int:
+    if market_session not in ("us", "tw"):
+        raise ValueError(f"Unknown market session: {market_session}")
+    prefix = "美股盤後" if market_session == "us" else "台股收盤"
+    pattern = re.compile(rf"^{re.escape(prefix)}EP(\d+)｜.*\.mp3$", re.IGNORECASE)
     episode_numbers = [
         int(match.group(1))
-        for path in output_dir.glob("美股盤後EP*｜*.mp3")
+        for path in output_dir.glob(f"{prefix}EP*｜*.mp3")
         if (match := pattern.match(path.name))
     ]
     return max(episode_numbers, default=0) + 1
@@ -577,18 +640,31 @@ def next_subject_report_number(output_dir: Path, safe_subject: str) -> int:
     return max([*report_numbers, legacy_count], default=0) + 1
 
 
-def build_episode_mp3_path(output_dir: Path, episode_number: int, summary: str) -> Path:
+def build_episode_mp3_path(
+    output_dir: Path,
+    episode_number: int,
+    summary: str,
+    market_session: str = "us",
+) -> Path:
     if episode_number < 1:
         raise ValueError("episode_number must be positive.")
     if not summary:
         raise ValueError("summary must not be empty.")
     if re.search(r'[<>:"/\\|?*\x00-\x1f]', summary):
         raise ValueError("summary contains invalid filename characters.")
-    return output_dir / f"美股盤後EP{episode_number}｜{summary}.mp3"
+    if market_session not in ("us", "tw"):
+        raise ValueError(f"Unknown market session: {market_session}")
+    prefix = "美股盤後" if market_session == "us" else "台股收盤"
+    return output_dir / f"{prefix}EP{episode_number}｜{summary}.mp3"
 
 
-def _episode_cache_path(output_dir: Path, episode_date: date) -> Path:
-    return output_dir / f"美股財經Podcast_{episode_date:%Y%m%d}_cache.json"
+def _episode_cache_path(
+    output_dir: Path, episode_date: date, market_session: str = "us"
+) -> Path:
+    if market_session not in ("us", "tw"):
+        raise ValueError(f"Unknown market session: {market_session}")
+    prefix = "美股財經Podcast" if market_session == "us" else "台股財經Podcast"
+    return output_dir / f"{prefix}_{episode_date:%Y%m%d}_cache.json"
 
 
 def _write_episode_cache(
@@ -867,10 +943,15 @@ def _create_client() -> PodcastClient:
     return PodcastClient(text_model=AdkTextModel(api_key), audio_client=audio_client)
 
 
-def create_episode(episode_date: date, output_dir: Path) -> Path:
+def create_episode(
+    episode_date: date, output_dir: Path, market_session: str = "us"
+) -> Path:
+    if market_session not in ("us", "tw"):
+        raise ValueError(f"Unknown market session: {market_session}")
     client = _create_client()
-    episode_name = f"美股財經Podcast_{episode_date:%Y%m%d}"
-    cache_path = _episode_cache_path(output_dir, episode_date)
+    session_prefix = "美股財經Podcast" if market_session == "us" else "台股財經Podcast"
+    episode_name = f"{session_prefix}_{episode_date:%Y%m%d}"
+    cache_path = _episode_cache_path(output_dir, episode_date, market_session)
     if cache_path.exists():
         (
             transcript_sections,
@@ -883,9 +964,19 @@ def create_episode(episode_date: date, output_dir: Path) -> Path:
         logger.info("Loaded cached episode script: %s", cache_path)
     else:
         transcript_sections = []
+        session_date = (
+            episode_date - timedelta(days=1)
+            if market_session == "us"
+            else episode_date
+        )
+        market_is_open = is_market_workday(session_date, market_session)
+        next_open_day = next_market_workday(
+            session_date + timedelta(days=1), market_session
+        )
         all_sources, source_issues = collect_sources(
             sec_user_agent=os.getenv("SEC_USER_AGENT") or SEC_USER_AGENT,
             twelve_data_api_key=os.getenv("TWELVE_DATA_API_KEY", ""),
+            subjects=("台股 財經市場最新新聞", "美股 財經市場最新新聞"),
         )
         for issue in source_issues:
             logger.warning("%s", issue)
@@ -910,14 +1001,23 @@ def create_episode(episode_date: date, output_dir: Path) -> Path:
                 topic,
                 section_sources,
                 recent_episode_context,
+                market_session=market_session,
+                market_is_open=market_is_open,
+                next_open_day=next_open_day,
             )
             transcript_sections.append(text)
             cited_source_ids.update(sources)
 
-        summary = generate_episode_summary(client, transcript_sections)
-        spotify_description = generate_spotify_description(client, transcript_sections)
-        episode_number = next_episode_number(output_dir)
-    mp3_path = build_episode_mp3_path(output_dir, episode_number, summary)
+        summary = generate_episode_summary(
+            client, transcript_sections, market_session
+        )
+        spotify_description = generate_spotify_description(
+            client, transcript_sections, market_session
+        )
+        episode_number = next_episode_number(output_dir, market_session)
+    mp3_path = build_episode_mp3_path(
+        output_dir, episode_number, summary, market_session
+    )
     if mp3_path.exists():
         raise FileExistsError(f"Episode MP3 already exists: {mp3_path}")
     if not cache_path.exists():
@@ -936,7 +1036,7 @@ def create_episode(episode_date: date, output_dir: Path) -> Path:
         normalize_host_labels(section) for section in transcript_sections
     ]
     transcript_path.write_text(
-        f"美股財經 Podcast｜{episode_date.isoformat()}（台灣時間）\n\n"
+        f"{'美股' if market_session == 'us' else '台股'}財經 Podcast｜{episode_date.isoformat()}（台灣時間）\n\n"
         + "\n\n".join(normalized_transcript_sections)
         + "\n",
         encoding="utf-8",
@@ -996,7 +1096,8 @@ def create_episode(episode_date: date, output_dir: Path) -> Path:
     duration = convert_wav_chunks_to_mp3(audio_chunks, mp3_path)
 
     spotify_description_path = (
-        output_dir / f"美股盤後EP{episode_number}｜{summary}_Spotify說明.txt"
+        output_dir
+        / f"{'美股盤後' if market_session == 'us' else '台股收盤'}EP{episode_number}｜{summary}_Spotify說明.txt"
     )
     spotify_description_path.write_text(spotify_description + "\n", encoding="utf-8")
     sources_path = output_dir / f"{episode_name}_sources.txt"
@@ -1150,28 +1251,32 @@ def create_subject_report(
     return mp3_path
 
 
-def run_once(output_dir: Path, force: bool = False) -> None:
+def run_once(
+    output_dir: Path, force: bool = False, market_session: str | None = None
+) -> None:
     today = datetime.now(TAIPEI).date()
-    if not force and not is_taiwan_workday(today):
+    if market_session is None and not force and not is_taiwan_workday(today):
         logger.info("%s is not a Taiwan workday; skipping.", today.isoformat())
         return
-    create_episode(today, output_dir)
+    create_episode(today, output_dir, market_session or "us")
 
 
 def run_scheduler(output_dir: Path) -> None:
-    logger.info("Scheduler started; daily generation time is 06:00 Asia/Taipei.")
+    logger.info(
+        "Scheduler started; daily generation times are 06:00 (US) and 17:00 (Taiwan) Asia/Taipei."
+    )
     while True:
-        next_run = next_run_at_or_after(datetime.now(TAIPEI))
+        next_run = next_market_run_at_or_after(datetime.now(TAIPEI))
         delay = max(0.0, (next_run - datetime.now(TAIPEI)).total_seconds())
         logger.info("Next run: %s", next_run.isoformat())
         time.sleep(delay)
-        if is_taiwan_workday(datetime.now(TAIPEI).date()):
-            try:
-                run_once(output_dir)
-            except (APIError, OSError, RuntimeError, ValueError):
-                logger.exception(
-                    "Podcast generation failed; scheduler will retry tomorrow."
-                )
+        market_session = "us" if next_run.hour == 6 else "tw"
+        try:
+            run_once(output_dir, market_session=market_session)
+        except (APIError, OSError, RuntimeError, ValueError):
+            logger.exception(
+                "Podcast generation failed; scheduler will retry at the next scheduled time."
+            )
 
 
 def _parse_args() -> argparse.Namespace:
@@ -1201,6 +1306,11 @@ def _parse_args() -> argparse.Namespace:
         help="Generate even if today is a weekend or Taiwan public holiday (with --once).",
     )
     parser.add_argument(
+        "--market-session",
+        choices=("us", "tw"),
+        help="Generate the US-close or Taiwan-close episode, including on market holidays.",
+    )
+    parser.add_argument(
         "--yes",
         action="store_true",
         help="Skip the interactive Gemini settings confirmation.",
@@ -1216,6 +1326,8 @@ def _parse_args() -> argparse.Namespace:
         parser.error("--subject cannot be combined with --once or --schedule.")
     if args.force and (args.mode != "once" or args.subject is not None):
         parser.error("--force can only be used with --once.")
+    if args.market_session and (args.mode != "once" or args.subject is not None):
+        parser.error("--market-session can only be used with --once.")
     if args.target_minutes < 1 or args.target_minutes > 120:
         parser.error("--minute must be between 1 and 120.")
     if args.subject is None and args.target_minutes != 30:
@@ -1265,7 +1377,11 @@ def main() -> None:
         )
         return
     if args.mode == "once":
-        run_once(args.output_dir, force=args.force)
+        run_once(
+            args.output_dir,
+            force=args.force,
+            market_session=args.market_session,
+        )
         return
     try:
         run_scheduler(args.output_dir)

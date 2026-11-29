@@ -138,6 +138,39 @@ class SourceCollectionTests(unittest.TestCase):
         self.assertEqual(topic_sources[0].title, "Quantum computing update")
         self.assertEqual(len({source.source_id for source in sources}), len(sources))
 
+    def test_multiple_subject_searches_collect_both_market_news_queries(self) -> None:
+        requested_topics: list[str] = []
+        feed_payload = (
+            b"<rss><channel><item><title>Market update</title>"
+            b"<link>https://example.com/news</link></item></channel></rss>"
+        )
+
+        def requester(url: str, user_agent: str) -> bytes:
+            if url.startswith("https://news.google.com/rss/search?"):
+                query = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)
+                requested_topics.append(query["q"][0])
+                if query["q"][0].startswith("美股"):
+                    return feed_payload.replace(
+                        b"https://example.com/news",
+                        b"https://example.com/us-news",
+                    )
+                return feed_payload
+            return b"<rss><channel></channel></rss>"
+
+        sources, _ = collect_sources(
+            subjects=("台股 財經市場最新新聞", "美股 財經市場最新新聞"),
+            requester=requester,
+        )
+
+        self.assertEqual(
+            requested_topics,
+            ["台股 財經市場最新新聞", "美股 財經市場最新新聞"],
+        )
+        self.assertEqual(
+            {source.url for source in sources if source.category == "news"},
+            {"https://example.com/news", "https://example.com/us-news"},
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

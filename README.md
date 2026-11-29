@@ -1,6 +1,6 @@
-# 台灣上班日美股財經 Podcast
+# 台美股每日收盤 Podcast
 
-每天台灣時間早上 06:00（週一至週五、排除台灣國定假日），收集 RSS／官方資料後使用 Google Agent Development Kit（ADK）中的 Gemini Agent 撰寫約 30 分鐘的繁體中文單一主持人 Podcast 獨白稿，並合成高質感 MP3。每集另存逐字稿與來源清單。
+每天台灣時間早上 06:00 與下午 17:00，各產生一集約 30 分鐘的繁體中文單一主持人 Podcast。早上聚焦最近一個美股交易日，下午聚焦台股收盤；若對應市場休市，則整理近期台美新聞並展望該市場下一個開盤日。節目以 RSS／官方資料為來源，由 Google Agent Development Kit（ADK）中的 Gemini Agent 撰稿並合成 MP3，每集另存逐字稿與來源清單。
 
 ## 安裝
 
@@ -62,7 +62,7 @@ Copy-Item .env.example .env
 .\.venv\Scripts\adk.exe web
 ```
 
-在 Web UI 選擇 `market_podcast_agent`。只有在明確要求生成時，Agent 才會執行每日節目或主題報告工具；工具會呼叫資料來源與 Gemini API，並在 `output/` 寫入音訊及逐字稿，可能產生 API 費用。每日節目遵守台灣工作日限制；主題報告預設 30 分鐘，可指定 1 至 120 分鐘。
+在 Web UI 選擇 `market_podcast_agent`。只有在明確要求生成時，Agent 才會執行每日節目或主題報告工具；工具會呼叫資料來源與 Gemini API，並在 `output/` 寫入音訊及逐字稿，可能產生 API 費用。每日自動節目分為早上美股時段與下午台股時段，主題報告預設 30 分鐘，可指定 1 至 120 分鐘。
 
 ## 主題報告
 
@@ -77,7 +77,7 @@ Copy-Item .env.example .env
 
 ## GitHub Actions 自動生成與 GitHub Pages 發布
 
-GitHub Actions 會在台灣時間週一至週五早上 06:00 自動生成美股財經節目；也可在 GitHub 專案 **Actions → Generate and publish podcast → Run workflow** 輸入主題，手動生成主題報告。手動報告可設定 1 至 120 分鐘，預設 30 分鐘。
+GitHub Actions 每天在台灣時間 06:00（美股時段）及 17:00（台股時段）自動生成節目，包含週末與休市日；休市時改為整理近期台美新聞並展望下一個相應市場開盤日。也可在 GitHub 專案 **Actions → Generate and publish podcast → Run workflow** 輸入主題，手動生成主題報告。手動報告可設定 1 至 120 分鐘，預設 30 分鐘。
 
 首次使用前，請在 GitHub 專案 **Settings → Secrets and variables → Actions** 設定：
 
@@ -92,13 +92,13 @@ RSS feed 位址為 `https://<GitHub 帳號>.github.io/<repository>/feed.xml`，�
 
 ## 本機每日排程（備用）
 
-若不使用 GitHub Actions，也可讓程式在登入 Windows 時啟動，並由 Python 依 `Asia/Taipei` 時區等待工作日早上六點：
+若不使用 GitHub Actions，也可讓程式在登入 Windows 時啟動，並由 Python 依 `Asia/Taipei` 時區每天等待早上六點與下午五點：
 
 ```powershell
 .\install_task.ps1
 ```
 
-此排程會在目前 Windows 使用者登入時啟動；排程器執行期間需保持該使用者登入。若要移除：
+此排程會在目前 Windows 使用者登入時啟動；排程器執行期間需保持該使用者登入。兩個時段都會生成節目，市場休市時會整理台美近期新聞並展望下一個開盤日。若要移除：
 
 ```powershell
 Unregister-ScheduledTask -TaskName TaiwanMarketPodcast -Confirm:$false
@@ -112,7 +112,7 @@ Unregister-ScheduledTask -TaskName TaiwanMarketPodcast -Confirm:$false
 
 ## 輸出與設定
 
-預設輸出在 `output/`：MP3、逐字稿、Spotify 說明、來源清單及執行記錄。MP3 會額外生成本集摘要，標題以 8 個字內為目標；超過時會記錄警告並仍使用完整摘要命名，檔名格式為 `美股盤後EP1｜摘要.mp3`，EP 編號依 `output/` 內既有集數遞增；另產生 100 字內的 Spotify 摘要，存成 `美股盤後EP1｜摘要_Spotify說明.txt`，可直接複製到 Spotify。因 Windows 檔名不能使用半形 `|`，實際使用外觀相近的全形 `｜`。程式從 CNBC、聯準會與 BLS RSS 收集資料，再交給 Google ADK 的 Gemini Agent 撰稿，並由 Google GenAI SDK 合成語音；不使用 Google Search grounding。SEC 8-K feed 與 Twelve Data 行情可選擇設定；行情以 SPY、QQQ、DIA ETF 作為指數代理，並非指數本身的點位。未設定行情 API 時，節目不會猜測點位或漲跌幅。
+預設輸出在 `output/`：MP3、逐字稿、Spotify 說明、來源清單及執行記錄。MP3 會額外生成本集摘要，標題以 8 個字內為目標；超過時會記錄警告並仍使用完整摘要命名。美股時段使用 `美股盤後EP1｜摘要.mp3`，台股時段使用 `台股收盤EP1｜摘要.mp3`，兩個系列各自編號；另產生 Spotify 摘要 sidecar，可直接複製到 Spotify。因 Windows 檔名不能使用半形 `|`，實際使用外觀相近的全形 `｜`。程式從 CNBC、聯準會與 BLS RSS 收集資料，並分別搜尋台股與美股近期新聞，再交給 Google ADK 的 Gemini Agent 撰稿，並由 Google GenAI SDK 合成語音；不使用 Google Search grounding。SEC 8-K feed 與 Twelve Data 行情可選擇設定；行情以 SPY、QQQ、DIA ETF 作為指數代理，並非指數本身的點位。未設定行情 API 時，節目不會猜測點位或漲跌幅。
 
 撰稿時會把輸出資料夾中最近三集逐字稿（每集最多 2,500 字元）附在提示中，協助延續敘事並避免重複。前集內容僅作脈絡參考，不能作為新聞事實或行情數字的依據；所有事實仍須由本段最新來源支持。
 
@@ -122,7 +122,7 @@ Unregister-ScheduledTask -TaskName TaiwanMarketPodcast -Confirm:$false
 
 若要使用持久化的自訂主持人聲音，執行一次 `python create_voice.py` 建立帶有 `voice_...` ID 的 Voice；取得後請將 ID 固定到 [podcast.py](podcast.py) 的 `GEMINI_TTS_HOST_A_VOICE`，並將試聽檔保存到 `output/finance_voice_sample.wav`。之後執行 `python create_voice.py --list` 可查詢專案中已保存的自訂 Voice；排程不需要再次建立 Voice，直接重用相同 ID。
 
-Google ADK 的 Gemini 模型遇到 HTTP 429（速率限制）或 503（服務暫時無法使用）時，會最多嘗試 5 次（含首次請求），以指數退避加隨機抖動等待後重送，退避上限為 60 秒；TTS 的 Google GenAI SDK 使用相同重試設定。其他錯誤直接回報。若重試仍失敗，手動 `--once` 會報錯結束；常駐排程會記錄錯誤，並於下一個工作日早上 06:00 再試。
+Google ADK 的 Gemini 模型遇到 HTTP 429（速率限制）或 503（服務暫時無法使用）時，會最多嘗試 5 次（含首次請求），以指數退避加隨機抖動等待後重送，退避上限為 60 秒；TTS 的 Google GenAI SDK 使用相同重試設定。其他錯誤直接回報。若重試仍失敗，手動 `--once` 會報錯結束；常駐排程會記錄錯誤，並於下一個台灣時間 06:00 或 17:00 時段再試。
 
 若文字模型未在單元稿中提供來源標記，程式會額外要求修訂一次，並重新驗證標記；修訂後仍無有效來源標記時會明確報錯。
 

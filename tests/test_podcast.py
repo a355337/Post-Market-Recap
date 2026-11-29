@@ -28,13 +28,17 @@ from podcast import (
     generate_episode_summary,
     generate_spotify_description,
     is_taiwan_workday,
+    is_market_workday,
     load_recent_episode_context,
     next_episode_number,
+    next_market_run_at_or_after,
+    next_market_workday,
     next_subject_report_number,
     next_run_at_or_after,
     _probe_mp3_duration,
     synthesize_section,
     confirm_gemini_settings,
+    run_once,
 )
 
 
@@ -222,6 +226,41 @@ class SchedulerTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             next_run_at_or_after(datetime(2026, 11, 20, 5, 0))
 
+    def test_market_calendar_detects_us_holidays_and_next_open_day(self) -> None:
+        thanksgiving = date(2026, 11, 26)
+
+        self.assertFalse(is_market_workday(thanksgiving, "us"))
+        self.assertEqual(
+            next_market_workday(thanksgiving, "us"),
+            date(2026, 11, 27),
+        )
+
+    def test_market_schedule_runs_daily_at_six_and_seventeen(self) -> None:
+        before_six = datetime(2026, 11, 21, 5, 30, tzinfo=TAIPEI)
+        after_six = datetime(2026, 11, 21, 6, 1, tzinfo=TAIPEI)
+        after_seventeen = datetime(2026, 11, 21, 17, 1, tzinfo=TAIPEI)
+
+        self.assertEqual(next_market_run_at_or_after(before_six).hour, 6)
+        self.assertEqual(next_market_run_at_or_after(after_six).hour, 17)
+        next_day_run = next_market_run_at_or_after(after_seventeen)
+        self.assertEqual(next_day_run.date(), date(2026, 11, 22))
+        self.assertEqual(next_day_run.hour, 6)
+
+    def test_market_session_runs_even_on_weekends(self) -> None:
+        output_dir = Path("output")
+        weekend = datetime(2026, 11, 21, 17, 0, tzinfo=TAIPEI)
+
+        with (
+            patch("podcast.datetime") as datetime_mock,
+            patch("podcast.create_episode") as create_episode_mock,
+        ):
+            datetime_mock.now.return_value = weekend
+            run_once(output_dir, market_session="tw")
+
+        create_episode_mock.assert_called_once_with(
+            weekend.date(), output_dir, "tw"
+        )
+
 
 class ScriptGenerationTests(unittest.TestCase):
     def test_prompt_requests_one_host_monologue_format(self) -> None:
@@ -252,6 +291,68 @@ class ScriptGenerationTests(unittest.TestCase):
         self.assertIn("單一主持人獨白格式", prompt)
         self.assertIn("陳知衡", prompt)
         self.assertIn("沉穩、理性", prompt)
+
+    def test_closed_market_prompt_summarizes_news_and_next_open_day(self) -> None:
+        client = Mock()
+        client.text_model.generate_content.return_value = SimpleNamespace(
+            text="休市期間的台美新聞整理。[S01]"
+        )
+        source = SourceItem(
+            source_id="S01",
+            category="news",
+            source_name="Example News",
+            title="Market update",
+            url="https://example.com/market",
+            published="2026-11-27",
+            summary="Markets are closed.",
+        )
+
+        generate_script_section(
+            client,
+            date(2026, 11, 28),
+            1,
+            "開場",
+            "市場",
+            [source],
+            market_session="us",
+            market_is_open=False,
+            next_open_day=date(2026, 11, 30),
+        )
+
+        prompt = client.text_model.generate_content.call_args.kwargs["contents"]
+        self.assertIn("整理來源中近期台股與美股新聞", prompt)
+        self.assertIn("下一個美股開盤日（2026-11-30）", prompt)
+        self.assertIn("今天美股休市", prompt)
+
+    def test_open_taiwan_prompt_focuses_on_taiwan_close(self) -> None:
+        client = Mock()
+        client.text_model.generate_content.return_value = SimpleNamespace(
+            text="台股收盤回顧。[S01]"
+        )
+        source = SourceItem(
+            source_id="S01",
+            category="news",
+            source_name="Example News",
+            title="Taiwan market update",
+            url="https://example.com/taiwan-market",
+            published="2026-11-27",
+            summary="Taiwan market was active.",
+        )
+
+        generate_script_section(
+            client,
+            date(2026, 11, 27),
+            1,
+            "開場",
+            "市場",
+            [source],
+            market_session="tw",
+            market_is_open=True,
+        )
+
+        prompt = client.text_model.generate_content.call_args.kwargs["contents"]
+        self.assertIn("市場時段：台股", prompt)
+        self.assertIn("台股最近交易日的市場變化", prompt)
 
     def test_recent_episode_context_is_included_as_nonfactual_context(self) -> None:
         client = Mock()
@@ -915,6 +1016,17 @@ class EpisodeNamingTests(unittest.TestCase):
             (output_dir / "美股財經Podcast_20261120.mp3").touch()
 
             self.assertEqual(next_episode_number(output_dir), 8)
+
+    def test_taiwan_episode_number_and_filename_are_separate(self) -> None:
+        with TemporaryDirectory() as directory:
+            output_dir = Path(directory)
+            (output_dir / "台股收盤EP2｜台股整理.mp3").touch()
+
+            self.assertEqual(next_episode_number(output_dir, "tw"), 3)
+            self.assertEqual(
+                build_episode_mp3_path(output_dir, 3, "台股整理", "tw").name,
+                "台股收盤EP3｜台股整理.mp3",
+            )
 
     def test_subject_report_number_increments_for_same_subject(self) -> None:
         with TemporaryDirectory() as directory:
