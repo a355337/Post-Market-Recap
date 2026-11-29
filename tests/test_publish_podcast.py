@@ -2,11 +2,12 @@ from __future__ import annotations
 
 import struct
 import unittest
+import uuid
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from xml.etree import ElementTree as ET
 
-from publish_podcast import ITUNES_NS, publish
+from publish_podcast import ITUNES_NS, PODCAST_GUID, PODCAST_NS, publish
 
 
 class PublishPodcastTests(unittest.TestCase):
@@ -44,6 +45,19 @@ class PublishPodcastTests(unittest.TestCase):
                 channel.findtext(f"{{{ITUNES_NS}}}owner/{{{ITUNES_NS}}}email"),
                 "author@example.com",
             )
+            description = channel.findtext("description")
+            self.assertIsNotNone(description)
+            self.assertGreaterEqual(len(description or ""), 50)
+            self.assertEqual(channel.findtext(f"{{{PODCAST_NS}}}guid"), PODCAST_GUID)
+            self.assertEqual(
+                str(uuid.UUID(channel.findtext(f"{{{PODCAST_NS}}}guid") or "")),
+                PODCAST_GUID,
+            )
+            locked = channel.find(f"{{{PODCAST_NS}}}locked")
+            self.assertIsNotNone(locked)
+            assert locked is not None
+            self.assertEqual(locked.text, "yes")
+            self.assertEqual(locked.get("owner"), "author@example.com")
             item = channel.find("item")
             self.assertIsNotNone(item)
             assert item is not None
