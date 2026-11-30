@@ -12,6 +12,11 @@ from unittest.mock import Mock, patch
 
 import holidays
 
+from episode_cache import (
+    episode_cache_path,
+    load_episode_cache,
+    write_episode_cache,
+)
 from news_sources import SourceItem
 from podcast import (
     TAIPEI,
@@ -611,6 +616,52 @@ class ScriptGenerationTests(unittest.TestCase):
 
 
 class EpisodeCacheTests(unittest.TestCase):
+    def test_cache_module_round_trips_episode_data(self) -> None:
+        source = SourceItem(
+            source_id="S01",
+            category="news",
+            source_name="Example News",
+            title="Market update",
+            url="https://example.com/market",
+            published="2026-11-23",
+            summary="Markets moved.",
+        )
+
+        with TemporaryDirectory() as directory:
+            output_dir = Path(directory)
+            cache_path = episode_cache_path(
+                output_dir, date(2026, 11, 23), market_session="tw"
+            )
+            write_episode_cache(
+                cache_path,
+                ["主持人甲：市場走勢。"],
+                "市場",
+                "市場說明",
+                {"S01"},
+                [source],
+                4,
+            )
+
+            loaded = load_episode_cache(cache_path)
+
+        self.assertTrue(cache_path.name.startswith("台股財經Podcast_"))
+        self.assertEqual(loaded[0], ["主持人甲：市場走勢。"])
+        self.assertEqual(loaded[2], "市場說明")
+        self.assertEqual(loaded[3], {"S01"})
+        self.assertEqual(loaded[4][0].source_id, "S01")
+        self.assertEqual(loaded[5], 4)
+
+    def test_cache_module_rejects_invalid_format(self) -> None:
+        with TemporaryDirectory() as directory:
+            cache_path = Path(directory) / "episode_cache.json"
+            cache_path.write_text(
+                '{"version": 999, "transcript_sections": []}',
+                encoding="utf-8",
+            )
+
+            with self.assertRaisesRegex(RuntimeError, "unsupported format"):
+                load_episode_cache(cache_path)
+
     def test_reuses_cached_script_after_tts_failure(self) -> None:
         episode_date = date(2026, 11, 23)
         source = SourceItem(

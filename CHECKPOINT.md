@@ -12,12 +12,14 @@
 - 根據目前允許的最低依賴版本 metadata，確認 `google-adk 2.15.0` 與 `google-genai 2.34.0` 均要求 Python 3.11 以上，README 最低版本已由 3.10 調整為 3.11。
 - 設定 Python 3.11／3.12 單元測試矩陣；生成／發佈仍只使用 Python 3.12，避免重複生成。
 - 將市場行事曆與排程邏輯抽至 `market_calendar.py`；`podcast.py` 繼續匯入並公開原有函式與 `TAIPEI`，維持舊呼叫方式。
+- 將每日節目快取路徑、原子寫入、驗證與讀取抽至 `episode_cache.py`；保留 `podcast.py` 中 `_episode_cache_path`、`_write_episode_cache`、`_load_episode_cache` 相容別名。
+- 新增快取模組往返及無效格式測試，涵蓋台股快取檔名與來源資料還原。
 
 ## 驗證
 
 - 執行命令：`.\.venv\Scripts\python.exe -m unittest discover -s tests -v`
 - 執行環境：Python 3.14
-- 結果：67 項測試通過。
+- 結果：70 項測試通過。
 - 測試輸出另有一則 `ResourceWarning`（清理 HTTP 401 `HTTPError`）；測試仍通過，尚未列為本計畫必要修改。
 - `git diff --check` 通過。
 - 在隔離的 Python 3.12 環境安裝 `requirements.txt` 後，67 項測試通過。
@@ -37,4 +39,4 @@
 
 ## 下一個 checkpoint
 
-選擇下一個低耦合責任從 `podcast.py` 抽離；跑完整測試，並在遠端確認 Python 3.11／3.12 workflow 矩陣。
+選擇下一個低耦合責任從 `podcast.py` 抽離；已完成快取模組拆分，下一步可考慮音訊合成／轉檔或文字生成邊界。
