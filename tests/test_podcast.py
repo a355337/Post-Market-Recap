@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import base64
 import io
 import time as time_module
 import unittest
@@ -12,6 +11,11 @@ from unittest.mock import Mock, patch
 
 import holidays
 
+from episode_cache import (
+    episode_cache_path,
+    load_episode_cache,
+    write_episode_cache,
+)
 from news_sources import SourceItem
 from podcast import (
     TAIPEI,
@@ -36,6 +40,7 @@ from podcast import (
     next_subject_report_number,
     next_run_at_or_after,
     _probe_mp3_duration,
+    EDGE_TTS_VOICE,
     synthesize_section,
     confirm_gemini_settings,
     run_once,
@@ -55,9 +60,9 @@ class AdkClientTests(unittest.TestCase):
             "文字模型（Google ADK Agent）：gemini-3.5-flash-lite",
             output.getvalue(),
         )
-        self.assertIn("TTS 模型：gemini-3.8-flash-tts", output.getvalue())
+        self.assertIn("TTS 引擎：edge-tts 7.4.1", output.getvalue())
         self.assertIn(
-            "主持人 Voice ID：voice_x3oo1ycwy9ne",
+            f"TTS Voice：{EDGE_TTS_VOICE}",
             output.getvalue(),
         )
 
@@ -220,6 +225,20 @@ class SchedulerTests(unittest.TestCase):
         self.assertIn("TZ: Asia/Taipei", workflow)
         self.assertIn('cron: "0 22 * * *"', workflow)
         self.assertIn('cron: "0 9 * * *"', workflow)
+
+    def test_github_workflow_uploads_debug_artifacts_even_after_failure(self) -> None:
+        workflow = (
+            Path(__file__).resolve().parents[1]
+            / ".github"
+            / "workflows"
+            / "podcast.yml"
+        ).read_text(encoding="utf-8")
+
+        self.assertIn("if: always()", workflow)
+        self.assertIn("uses: actions/upload-artifact@v4", workflow)
+        self.assertIn("output/podcast.log", workflow)
+        self.assertIn("output/*_TTS逐字稿.txt", workflow)
+        self.assertIn("retention-days: 30", workflow)
 
     def test_next_run_uses_taipei_time_and_six_am(self) -> None:
         now = datetime(2026, 11, 20, 5, 0, tzinfo=TAIPEI)
@@ -611,6 +630,52 @@ class ScriptGenerationTests(unittest.TestCase):
 
 
 class EpisodeCacheTests(unittest.TestCase):
+    def test_cache_module_round_trips_episode_data(self) -> None:
+        source = SourceItem(
+            source_id="S01",
+            category="news",
+            source_name="Example News",
+            title="Market update",
+            url="https://example.com/market",
+            published="2026-11-23",
+            summary="Markets moved.",
+        )
+
+        with TemporaryDirectory() as directory:
+            output_dir = Path(directory)
+            cache_path = episode_cache_path(
+                output_dir, date(2026, 11, 23), market_session="tw"
+            )
+            write_episode_cache(
+                cache_path,
+                ["主持人甲：市場走勢。"],
+                "市場",
+                "市場說明",
+                {"S01"},
+                [source],
+                4,
+            )
+
+            loaded = load_episode_cache(cache_path)
+
+        self.assertTrue(cache_path.name.startswith("台股財經Podcast_"))
+        self.assertEqual(loaded[0], ["主持人甲：市場走勢。"])
+        self.assertEqual(loaded[2], "市場說明")
+        self.assertEqual(loaded[3], {"S01"})
+        self.assertEqual(loaded[4][0].source_id, "S01")
+        self.assertEqual(loaded[5], 4)
+
+    def test_cache_module_rejects_invalid_format(self) -> None:
+        with TemporaryDirectory() as directory:
+            cache_path = Path(directory) / "episode_cache.json"
+            cache_path.write_text(
+                '{"version": 999, "transcript_sections": []}',
+                encoding="utf-8",
+            )
+
+            with self.assertRaisesRegex(RuntimeError, "unsupported format"):
+                load_episode_cache(cache_path)
+
     def test_reuses_cached_script_after_tts_failure(self) -> None:
         episode_date = date(2026, 11, 23)
         source = SourceItem(
@@ -656,7 +721,7 @@ class EpisodeCacheTests(unittest.TestCase):
                     "podcast.synthesize_section",
                     side_effect=[RuntimeError("TTS failed"), b"audio-1", b"audio-2"],
                 ) as synthesize,
-                patch("podcast.convert_wav_chunks_to_mp3", side_effect=create_mp3),
+                patch("podcast.concatenate_mp3_chunks", side_effect=create_mp3),
             ):
                 with self.assertLogs("market_podcast", level="ERROR"):
                     with self.assertRaisesRegex(RuntimeError, "TTS failed"):
@@ -840,7 +905,7 @@ class SubjectReportTests(unittest.TestCase):
                     return_value=("分析內容 [S01]", {"S01"}),
                 ) as generate_report,
                 patch("podcast.synthesize_section", return_value=b"wav") as synthesize,
-                patch("podcast.convert_wav_chunks_to_mp3", side_effect=create_mp3),
+                patch("podcast.concatenate_mp3_chunks", side_effect=create_mp3),
             ):
                 mp3_path = create_subject_report("量子運算", output_dir)
 
@@ -899,64 +964,44 @@ class PodcastSynthesisTests(unittest.TestCase):
         self.assertEqual(duration, 123.45)
         self.assertEqual(run.call_args.args[0][-1], "output.mp3")
 
-    def test_uses_single_speaker_config_and_fixed_host_voice_id(self) -> None:
-        client = Mock()
-        client.interactions.create.return_value = SimpleNamespace(
-            output_audio=SimpleNamespace(data=base64.b64encode(b"audio").decode())
-        )
+    def test_uses_fixed_edge_tts_voice_and_returns_mp3_audio(self) -> None:
+        async def audio_stream():
+            yield {"type": "SentenceBoundary", "text": "市場今天震盪。"}
+            yield {"type": "audio", "data": b"mp3-part-1"}
+            yield {"type": "audio", "data": b"mp3-part-2"}
 
         with self.assertLogs("market_podcast", level="INFO") as captured:
-            result = synthesize_section(
-                client,
+            with patch(
+                "podcast.edge_tts.Communicate"
+            ) as communicate_factory:
+                communicate_factory.return_value.stream = audio_stream
+                result = synthesize_section(
                 "主持人甲：市場今天震盪。\n主持人乙：我們接著看原因。",
-            )
+                )
 
-        self.assertEqual(result, b"audio")
-        self.assertTrue(
-            any(
-                "TTS request starting: model=gemini-3.8-flash-tts"
-                in line
-                and "host_voice=voice_x3oo1ycwy9ne" in line
-                for line in captured.output
-            )
-        )
-        call = client.interactions.create.call_args.kwargs
-        self.assertEqual(call["model"], "gemini-3.8-flash-tts")
-        speech_config = call["generation_config"]["speech_config"]
-        self.assertEqual(
-            speech_config,
-            [{"voice": "voice_x3oo1ycwy9ne"}],
-        )
-        input_text = call["input"][0]["content"][0]["text"]
-        self.assertEqual(
-            input_text,
+        self.assertEqual(result, b"mp3-part-1mp3-part-2")
+        communicate_factory.assert_called_once_with(
             "市場今天震盪。\n我們接著看原因。",
+            EDGE_TTS_VOICE,
         )
-        speech_metadata = call["input"][0]["content"][0]["annotations"][0]
-        self.assertEqual(speech_metadata["type"], "speech_metadata")
-        self.assertIn("沉穩", speech_metadata["style"])
-
-    def test_logs_fixed_tts_settings_before_request(self) -> None:
-        client = Mock()
-        client.interactions.create.return_value = SimpleNamespace(
-            output_audio=SimpleNamespace(data=base64.b64encode(b"audio").decode())
-        )
-
-        with self.assertLogs("market_podcast", level="INFO") as captured:
-            synthesize_section(client, "主持人甲：測試。\n主持人乙：確認。")
-
         self.assertTrue(
             any(
-                "TTS request starting: model=gemini-3.8-flash-tts"
+                f"TTS request starting: engine=edge-tts, voice={EDGE_TTS_VOICE}"
                 in line
-                and "host_voice=voice_x3oo1ycwy9ne" in line
                 for line in captured.output
             )
         )
-        self.assertEqual(
-            client.interactions.create.call_args.kwargs["model"],
-            "gemini-3.8-flash-tts",
-        )
+
+    def test_raises_when_edge_tts_returns_no_audio(self) -> None:
+        async def metadata_only_stream():
+            yield {"type": "SentenceBoundary", "text": "測試"}
+
+        with (
+            patch("podcast.edge_tts.Communicate") as communicate_factory,
+            self.assertRaisesRegex(RuntimeError, "did not return audio"),
+        ):
+            communicate_factory.return_value.stream = metadata_only_stream
+            synthesize_section("測試")
 
 
 class EpisodeNamingTests(unittest.TestCase):
