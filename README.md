@@ -4,7 +4,7 @@
 
 ## 安裝
 
-需要 Python 3.10 以上。Gemini API 會產生費用；請先在 Google AI Studio 建立 API key。
+需要 Python 3.11 以上。Gemini API 會產生費用；請先在 Google AI Studio 建立 API key。
 
 ```powershell
 py -3.14 -m venv .venv
