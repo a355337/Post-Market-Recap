@@ -209,6 +209,18 @@ class TaiwanWorkdayTests(unittest.TestCase):
 
 
 class SchedulerTests(unittest.TestCase):
+    def test_github_schedule_uses_expected_utc_crons_and_taipei_timezone(self) -> None:
+        workflow = (
+            Path(__file__).resolve().parents[1]
+            / ".github"
+            / "workflows"
+            / "podcast.yml"
+        ).read_text(encoding="utf-8")
+
+        self.assertIn("TZ: Asia/Taipei", workflow)
+        self.assertIn('cron: "0 22 * * *"', workflow)
+        self.assertIn('cron: "0 9 * * *"', workflow)
+
     def test_next_run_uses_taipei_time_and_six_am(self) -> None:
         now = datetime(2026, 11, 20, 5, 0, tzinfo=TAIPEI)
         next_run = next_run_at_or_after(now)

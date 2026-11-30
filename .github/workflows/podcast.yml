@@ -20,6 +20,9 @@ on:
 permissions:
   contents: write
 
+env:
+  TZ: Asia/Taipei
+
 concurrency:
   group: podcast-publish
   cancel-in-progress: false
