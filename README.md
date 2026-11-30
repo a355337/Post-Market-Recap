@@ -86,6 +86,8 @@ GitHub Actions 每天在台灣時間 06:00（美股時段）及 17:00（台股�
 - `TWELVE_DATA_API_KEY`（選用）：行情資料 API key。
 - `SEC_USER_AGENT`（選用）：SEC EDGAR 聯絡資訊，例如 `TaiwanMarketPodcast/1.0 (you@example.com)`。
 
+每次生成流程也會將 `output/podcast.log` 與完整的 `_TTS逐字稿.txt` 上傳至該次 GitHub Actions 執行的 **Artifacts**，保留 30 天；即使生成或發布失敗也會嘗試上傳。可在 workflow 執行記錄頁面下載 `podcast-debug-...` artifact 進行除錯。
+
 先手動執行一次 workflow，讓它建立 `gh-pages` 分支；再到 **Settings → Pages** 將發布來源設為 `Deploy from a branch`、分支 `gh-pages`、目錄 `/(root)`。之後每次工作流程會把 MP3、RSS 與播放清單更新到 GitHub Pages，並保留舊集數。GitHub Pages 發布容量上限為 1 GB，請留意累積音檔大小。預設封面為程式產生的圖表設計；可在 `gh-pages` 分支根目錄放置自訂 `cover.png`（1400×1400 至 3000×3000），取代預設封面。
 
 RSS feed 位址為 `https://<GitHub 帳號>.github.io/<repository>/feed.xml`，可在 Spotify for Creators 的 RSS 設定中提交。GitHub Actions 排程由 GitHub 管理；需在預設分支保留此 workflow，且 GitHub Actions 有足夠用量。

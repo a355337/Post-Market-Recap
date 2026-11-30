@@ -226,6 +226,20 @@ class SchedulerTests(unittest.TestCase):
         self.assertIn('cron: "0 22 * * *"', workflow)
         self.assertIn('cron: "0 9 * * *"', workflow)
 
+    def test_github_workflow_uploads_debug_artifacts_even_after_failure(self) -> None:
+        workflow = (
+            Path(__file__).resolve().parents[1]
+            / ".github"
+            / "workflows"
+            / "podcast.yml"
+        ).read_text(encoding="utf-8")
+
+        self.assertIn("if: always()", workflow)
+        self.assertIn("uses: actions/upload-artifact@v4", workflow)
+        self.assertIn("output/podcast.log", workflow)
+        self.assertIn("output/*_TTS逐字稿.txt", workflow)
+        self.assertIn("retention-days: 30", workflow)
+
     def test_next_run_uses_taipei_time_and_six_am(self) -> None:
         now = datetime(2026, 11, 20, 5, 0, tzinfo=TAIPEI)
         next_run = next_run_at_or_after(now)
