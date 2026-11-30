@@ -1,12 +1,14 @@
 <?xml version='1.0' encoding='utf-8'?>
-<rss xmlns:atom="http://www.w3.org/2005/Atom" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd" version="2.0">
+<rss xmlns:atom="http://www.w3.org/2005/Atom" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd" xmlns:podcast="https://podcastindex.org/namespace/1.0" version="2.0">
   <channel>
     <title>台灣上班日美股財經 Podcast</title>
     <link>https://a355337.github.io/Post-Market-Recap</link>
-    <description>每集整理美股市場、總體經濟與重要企業消息，提供繁體中文音訊節目。</description>
+    <description>每日以繁體中文整理美股與台股市場動態、總體經濟數據及重要企業消息，補充市場背景與可能影響，協助通勤中的聽眾掌握投資資訊。</description>
     <language>zh-TW</language>
     <atom:link href="https://a355337.github.io/Post-Market-Recap/feed.xml" rel="self" type="application/rss+xml" />
     <itunes:author>台灣上班日美股財經 Podcast</itunes:author>
+    <podcast:guid>c9d40775-8f3d-5b2a-9c61-e0a2b472f836</podcast:guid>
+    <podcast:locked owner="a355337@gmail.com">yes</podcast:locked>
     <itunes:owner>
       <itunes:name>台灣上班日美股財經 Podcast</itunes:name>
       <itunes:email>a355337@gmail.com</itunes:email>
@@ -18,12 +20,12 @@
       <itunes:category text="Investing" />
     </itunes:category>
     <item>
-      <title>美股盤後EP1｜美股三大指數漲跌分歧地緣政治升溫半導體成新時代石油與貿易政策變數解析</title>
-      <link>https://a355337.github.io/Post-Market-Recap/audio/%E7%BE%8E%E8%82%A1%E7%9B%A4%E5%BE%8CEP1%EF%BD%9C%E7%BE%8E%E8%82%A1%E4%B8%89%E5%A4%A7%E6%8C%87%E6%95%B8%E6%BC%B2%E8%B7%8C%E5%88%86%E6%AD%A7%E5%9C%B0%E7%B7%A3%E6%94%BF%E6%B2%BB%E5%8D%87%E6%BA%AB%E5%8D%8A%E5%B0%8E%E9%AB%94%E6%88%90%E6%96%B0%E6%99%82%E4%BB%A3%E7%9F%B3%E6%B2%B9%E8%88%87%E8%B2%BF%E6%98%93%E6%94%BF%E7%AD%96%E8%AE%8A%E6%95%B8%E8%A7%A3%E6%9E%90.mp3</link>
-      <guid isPermaLink="true">https://a355337.github.io/Post-Market-Recap/audio/%E7%BE%8E%E8%82%A1%E7%9B%A4%E5%BE%8CEP1%EF%BD%9C%E7%BE%8E%E8%82%A1%E4%B8%89%E5%A4%A7%E6%8C%87%E6%95%B8%E6%BC%B2%E8%B7%8C%E5%88%86%E6%AD%A7%E5%9C%B0%E7%B7%A3%E6%94%BF%E6%B2%BB%E5%8D%87%E6%BA%AB%E5%8D%8A%E5%B0%8E%E9%AB%94%E6%88%90%E6%96%B0%E6%99%82%E4%BB%A3%E7%9F%B3%E6%B2%B9%E8%88%87%E8%B2%BF%E6%98%93%E6%94%BF%E7%AD%96%E8%AE%8A%E6%95%B8%E8%A7%A3%E6%9E%90.mp3</guid>
-      <description>本集美股財經重點解析聚焦 2026 年 11 月底的市場動態與宏觀變數。美股三大指數走勢出現分歧，標普五百指數 ETF 與那斯達克一百指數 ETF 承受調節壓力而小幅下跌，道瓊工業指數 ETF 則逆勢走揚，反映科技股與傳統藍籌股之間的拉鋸與類股輪動。在宏觀與地緣政治方面，科威特發生無人機攻擊事件致人死傷，引發市場對中東局勢與能源供應的警戒；美國針對十四個貿易夥伴祭出新一波關稅威脅並搭配較低稅率誘因，牽動跨國供應鏈佈局；美國第三季 GDP 數據大幅上修也引發官方調查的要求。在產業與科技主軸上，半導體晶片出口正式超越石油與天然氣成為全球新戰略資源，但美國商務部祭出新規，要求輝達等晶片買家必須排除中國租賃商以堵住漏洞；中國十月份工業企業利潤大幅成長，但經濟呈現 AI 製造與出口強勁、民間消費相對疲弱的雙速運行特徵。此外，聯準會近期公佈了多項貨幣政策會議紀錄、貼現率會議紀錄、消費信貸與租賃金額門檻調整，以及銀行準備金管理策略調查，牽動市場對利率與流動性的預期。大型主權財富基金也越來越像私募股權巨頭般積極主導交易，承擔更高的流動性風險。整體而言，市場在 AI 浪潮與強勁需求支撐下，仍伴隨地緣政治、貿易關稅、出口管制與總經數據調整的多重挑戰。</description>
-      <enclosure url="https://a355337.github.io/Post-Market-Recap/audio/%E7%BE%8E%E8%82%A1%E7%9B%A4%E5%BE%8CEP1%EF%BD%9C%E7%BE%8E%E8%82%A1%E4%B8%89%E5%A4%A7%E6%8C%87%E6%95%B8%E6%BC%B2%E8%B7%8C%E5%88%86%E6%AD%A7%E5%9C%B0%E7%B7%A3%E6%94%BF%E6%B2%BB%E5%8D%87%E6%BA%AB%E5%8D%8A%E5%B0%8E%E9%AB%94%E6%88%90%E6%96%B0%E6%99%82%E4%BB%A3%E7%9F%B3%E6%B2%B9%E8%88%87%E8%B2%BF%E6%98%93%E6%94%BF%E7%AD%96%E8%AE%8A%E6%95%B8%E8%A7%A3%E6%9E%90.mp3" length="31249580" type="audio/mpeg" />
-      <pubDate>Fri, 27 Nov 2026 03:58:00 GMT</pubDate>
+      <title>美股盤後EP1｜美股休市前夕三大指數齊揚荷姆茲海峽油輪受襲地緣政治風險升溫聯準會持續推進金融監管與利率政策審視</title>
+      <link>https://a355337.github.io/Post-Market-Recap/audio/%E7%BE%8E%E8%82%A1%E7%9B%A4%E5%BE%8CEP1%EF%BD%9C%E7%BE%8E%E8%82%A1%E4%BC%91%E5%B8%82%E5%89%8D%E5%A4%95%E4%B8%89%E5%A4%A7%E6%8C%87%E6%95%B8%E9%BD%8A%E6%8F%9A%E8%8D%B7%E5%A7%86%E8%8C%B2%E6%B5%B7%E5%B3%BD%E6%B2%B9%E8%BC%AA%E5%8F%97%E8%A5%B2%E5%9C%B0%E7%B7%A3%E6%94%BF%E6%B2%BB%E9%A2%A8%E9%9A%AA%E5%8D%87%E6%BA%AB%E8%81%AF%E6%BA%96%E6%9C%83%E6%8C%81%E7%BA%8C%E6%8E%A8%E9%80%B2%E9%87%91%E8%9E%8D%E7%9B%A3%E7%AE%A1%E8%88%87%E5%88%A9%E7%8E%87%E6%94%BF%E7%AD%96%E5%AF%A9%E8%A6%96.mp3</link>
+      <guid isPermaLink="true">https://a355337.github.io/Post-Market-Recap/audio/%E7%BE%8E%E8%82%A1%E7%9B%A4%E5%BE%8CEP1%EF%BD%9C%E7%BE%8E%E8%82%A1%E4%BC%91%E5%B8%82%E5%89%8D%E5%A4%95%E4%B8%89%E5%A4%A7%E6%8C%87%E6%95%B8%E9%BD%8A%E6%8F%9A%E8%8D%B7%E5%A7%86%E8%8C%B2%E6%B5%B7%E5%B3%BD%E6%B2%B9%E8%BC%AA%E5%8F%97%E8%A5%B2%E5%9C%B0%E7%B7%A3%E6%94%BF%E6%B2%BB%E9%A2%A8%E9%9A%AA%E5%8D%87%E6%BA%AB%E8%81%AF%E6%BA%96%E6%9C%83%E6%8C%81%E7%BA%8C%E6%8E%A8%E9%80%B2%E9%87%91%E8%9E%8D%E7%9B%A3%E7%AE%A1%E8%88%87%E5%88%A9%E7%8E%87%E6%94%BF%E7%AD%96%E5%AF%A9%E8%A6%96.mp3</guid>
+      <description>本集節目聚焦於美股休市期間的全球政經局勢與國際金融市場動態。首先在市場行情與指數代理標的表現方面，標普500指數的SPY收在728.32美元，漲幅1.62%；那斯達克100指數的QQQ收在650.99美元，漲幅2.69%；道瓊工業指數的DIA收在507.60美元，漲幅1.26%，顯示假期前後市場資金在各類股間維持相對穩健的輪動。在地緣政治與能源供應方面，荷姆茲海峽再傳油輪觸及水雷，航運交通量持續低於戰前水準，對全球能源運輸與原物料成本帶來潛在影響；同時，SpaceX公開駁斥伊朗在對美軍行動中使用星鏈系統的報導，西班牙選舉由保守黨勝出導致左翼領導人桑切斯落敗並獲美國總統川普讚揚，北韓領導人金正恩也將應中國國家主席習近平邀請訪問中國。在總體經濟與央行政策上，日本央行指出月度核心通膨率在2027年可能超過百分之三，中國11月工廠活動則因國內需求疲軟與生產成本偏高而連續第二個月萎縮。科技產業方面，美國持續擴大晶片與模型蒸餾技術的管制，預期將擴大中美頂尖人工智慧模型的技術差距。聯準會近期則發布了十月下旬的FOMC與貼現率會議紀錄、誠實借貸法與消費者租賃規則美元門檻調整、小額貸款豁免評估要求，以及銀行資深財務主管準備金管理策略調查結果。國內市場方面，外資在過去兩個月內累計狂賣台股超過兩兆元新台幣，台積電與台灣半導體供應鏈在面對大國科技壁壘與地緣政治夾擊下，供應鏈合規與訂單結構調整成為常態。節目最後提醒聽眾所有資訊僅供客觀參考，不構成任何投資建議。</description>
+      <enclosure url="https://a355337.github.io/Post-Market-Recap/audio/%E7%BE%8E%E8%82%A1%E7%9B%A4%E5%BE%8CEP1%EF%BD%9C%E7%BE%8E%E8%82%A1%E4%BC%91%E5%B8%82%E5%89%8D%E5%A4%95%E4%B8%89%E5%A4%A7%E6%8C%87%E6%95%B8%E9%BD%8A%E6%8F%9A%E8%8D%B7%E5%A7%86%E8%8C%B2%E6%B5%B7%E5%B3%BD%E6%B2%B9%E8%BC%AA%E5%8F%97%E8%A5%B2%E5%9C%B0%E7%B7%A3%E6%94%BF%E6%B2%BB%E9%A2%A8%E9%9A%AA%E5%8D%87%E6%BA%AB%E8%81%AF%E6%BA%96%E6%9C%83%E6%8C%81%E7%BA%8C%E6%8E%A8%E9%80%B2%E9%87%91%E8%9E%8D%E7%9B%A3%E7%AE%A1%E8%88%87%E5%88%A9%E7%8E%87%E6%94%BF%E7%AD%96%E5%AF%A9%E8%A6%96.mp3" length="38153516" type="audio/mpeg" />
+      <pubDate>Mon, 30 Nov 2026 03:16:55 GMT</pubDate>
       <itunes:author>台灣上班日美股財經 Podcast</itunes:author>
       <itunes:explicit>false</itunes:explicit>
       <itunes:episodeType>full</itunes:episodeType>
@@ -49,6 +51,17 @@
 綜觀全局，當我們在二零二六年尾聲回看黃仁勳的最新動態，從他個人的回任、形象轉變、私領域風波，到大環境下美國經濟與AI巨頭的深度綁定，以及中美晶片戰帶來的持續風險，我們看到的是一個集科技創新、地緣政治、企業治理與個人魅力於一身的複雜圖景。這場由AI與半導體主導的時代大戲才正要進入深水區，而黃仁勳的一言一行，依舊是全球市場不得不緊盯的最強風向球。感謝您的收聽，我們下次見。</description>
       <enclosure url="https://a355337.github.io/Post-Market-Recap/audio/%E4%B8%BB%E9%A1%8C%E5%A0%B1%E5%91%8AEP1%EF%BD%9C%E9%BB%83%E4%BB%81%E5%8B%B3%EF%BD%9C20261127.mp3" length="4299308" type="audio/mpeg" />
       <pubDate>Thu, 26 Nov 2026 17:34:55 GMT</pubDate>
+      <itunes:author>台灣上班日美股財經 Podcast</itunes:author>
+      <itunes:explicit>false</itunes:explicit>
+      <itunes:episodeType>full</itunes:episodeType>
+    </item>
+    <item>
+      <title>美股盤後EP1｜美股三大指數漲跌分歧地緣政治升溫半導體成新時代石油與貿易政策變數解析</title>
+      <link>https://a355337.github.io/Post-Market-Recap/audio/%E7%BE%8E%E8%82%A1%E7%9B%A4%E5%BE%8CEP1%EF%BD%9C%E7%BE%8E%E8%82%A1%E4%B8%89%E5%A4%A7%E6%8C%87%E6%95%B8%E6%BC%B2%E8%B7%8C%E5%88%86%E6%AD%A7%E5%9C%B0%E7%B7%A3%E6%94%BF%E6%B2%BB%E5%8D%87%E6%BA%AB%E5%8D%8A%E5%B0%8E%E9%AB%94%E6%88%90%E6%96%B0%E6%99%82%E4%BB%A3%E7%9F%B3%E6%B2%B9%E8%88%87%E8%B2%BF%E6%98%93%E6%94%BF%E7%AD%96%E8%AE%8A%E6%95%B8%E8%A7%A3%E6%9E%90.mp3</link>
+      <guid isPermaLink="true">https://a355337.github.io/Post-Market-Recap/audio/%E7%BE%8E%E8%82%A1%E7%9B%A4%E5%BE%8CEP1%EF%BD%9C%E7%BE%8E%E8%82%A1%E4%B8%89%E5%A4%A7%E6%8C%87%E6%95%B8%E6%BC%B2%E8%B7%8C%E5%88%86%E6%AD%A7%E5%9C%B0%E7%B7%A3%E6%94%BF%E6%B2%BB%E5%8D%87%E6%BA%AB%E5%8D%8A%E5%B0%8E%E9%AB%94%E6%88%90%E6%96%B0%E6%99%82%E4%BB%A3%E7%9F%B3%E6%B2%B9%E8%88%87%E8%B2%BF%E6%98%93%E6%94%BF%E7%AD%96%E8%AE%8A%E6%95%B8%E8%A7%A3%E6%9E%90.mp3</guid>
+      <description>本集美股財經重點解析聚焦 2026 年 11 月底的市場動態與宏觀變數。美股三大指數走勢出現分歧，標普五百指數 ETF 與那斯達克一百指數 ETF 承受調節壓力而小幅下跌，道瓊工業指數 ETF 則逆勢走揚，反映科技股與傳統藍籌股之間的拉鋸與類股輪動。在宏觀與地緣政治方面，科威特發生無人機攻擊事件致人死傷，引發市場對中東局勢與能源供應的警戒；美國針對十四個貿易夥伴祭出新一波關稅威脅並搭配較低稅率誘因，牽動跨國供應鏈佈局；美國第三季 GDP 數據大幅上修也引發官方調查的要求。在產業與科技主軸上，半導體晶片出口正式超越石油與天然氣成為全球新戰略資源，但美國商務部祭出新規，要求輝達等晶片買家必須排除中國租賃商以堵住漏洞；中國十月份工業企業利潤大幅成長，但經濟呈現 AI 製造與出口強勁、民間消費相對疲弱的雙速運行特徵。此外，聯準會近期公佈了多項貨幣政策會議紀錄、貼現率會議紀錄、消費信貸與租賃金額門檻調整，以及銀行準備金管理策略調查，牽動市場對利率與流動性的預期。大型主權財富基金也越來越像私募股權巨頭般積極主導交易，承擔更高的流動性風險。整體而言，市場在 AI 浪潮與強勁需求支撐下，仍伴隨地緣政治、貿易關稅、出口管制與總經數據調整的多重挑戰。</description>
+      <enclosure url="https://a355337.github.io/Post-Market-Recap/audio/%E7%BE%8E%E8%82%A1%E7%9B%A4%E5%BE%8CEP1%EF%BD%9C%E7%BE%8E%E8%82%A1%E4%B8%89%E5%A4%A7%E6%8C%87%E6%95%B8%E6%BC%B2%E8%B7%8C%E5%88%86%E6%AD%A7%E5%9C%B0%E7%B7%A3%E6%94%BF%E6%B2%BB%E5%8D%87%E6%BA%AB%E5%8D%8A%E5%B0%8E%E9%AB%94%E6%88%90%E6%96%B0%E6%99%82%E4%BB%A3%E7%9F%B3%E6%B2%B9%E8%88%87%E8%B2%BF%E6%98%93%E6%94%BF%E7%AD%96%E8%AE%8A%E6%95%B8%E8%A7%A3%E6%9E%90.mp3" length="31249580" type="audio/mpeg" />
+      <pubDate>Fri, 27 Nov 2026 03:58:00 GMT</pubDate>
       <itunes:author>台灣上班日美股財經 Podcast</itunes:author>
       <itunes:explicit>false</itunes:explicit>
       <itunes:episodeType>full</itunes:episodeType>
