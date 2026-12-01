@@ -492,8 +492,8 @@ def generate_episode_summary(
     client: Any, sections: list[str], market_session: str = "us"
 ) -> str:
     market_label = "美股盤後" if market_session == "us" else "台股收盤"
-    prompt = f"""請根據以下{market_label} podcast 逐字稿，產生一個繁體中文標題摘要。
-標題必須是 1 至 100 個中文字，不可加引號、空白、EP 編號或說明。
+    prompt = f"""請根據以下{market_label} podcast 逐字稿，產生一個繁體中文重點標題。
+標題必須是 1 至 100 個中文字，不可加引號、空白、節目類別（例如「美股盤後」或「台股收盤」）、EP 編號或說明。
 只輸出標題；不可加入逐字稿沒有的資訊。
 
 逐字稿：
@@ -502,7 +502,16 @@ def generate_episode_summary(
     text = getattr(response, "text", None)
     if not isinstance(text, str) or not text.strip():
         raise RuntimeError("Gemini did not return an episode summary.")
-    summary = re.sub(r"[\s「」『』《》〈〉“”\"'`。，、；：！？.!?,;:：]+", "", text)
+    summary = re.sub(
+        r"[\s「」『』《》〈〉“”\"'`。，、；：！？.!?,;:：]+",
+        "",
+        text.strip(),
+    )
+    summary = re.sub(
+        r"^(?:(?:台股收盤|美股盤後|主題報告)(?:EP\d+)?[｜|:：]*)+",
+        "",
+        summary,
+    )
     if not summary:
         raise RuntimeError("Gemini did not return an episode summary.")
     if len(summary) > EPISODE_SUMMARY_CHAR_LIMIT:
@@ -571,41 +580,16 @@ def next_episode_number(output_dir: Path, market_session: str = "us") -> int:
     return max(episode_numbers, default=0) + 1
 
 
-def next_subject_report_number(output_dir: Path, safe_subject: str) -> int:
-    escaped_subject = re.escape(safe_subject)
-    numbered_pattern = re.compile(
-        rf"^主題報告EP(\d+)｜{escaped_subject}｜\d{{8}}\.mp3$",
-        re.UNICODE,
-    )
-    legacy_pattern = re.compile(
-        rf"^主題報告｜{escaped_subject}｜\d{{8}}\.mp3$",
-        re.UNICODE,
-    )
-    report_numbers = [
-        int(match.group(1))
-        for path in output_dir.glob("主題報告*.mp3")
-        if (match := numbered_pattern.match(path.name))
-    ]
-    legacy_count = sum(1 for path in output_dir.glob("主題報告*.mp3") if legacy_pattern.match(path.name))
-    return max([*report_numbers, legacy_count], default=0) + 1
-
-
 def build_episode_mp3_path(
     output_dir: Path,
-    episode_number: int,
     summary: str,
-    market_session: str = "us",
+    episode_date: date,
 ) -> Path:
-    if episode_number < 1:
-        raise ValueError("episode_number must be positive.")
     if not summary:
         raise ValueError("summary must not be empty.")
     if re.search(r'[<>:"/\\|?*\x00-\x1f]', summary):
         raise ValueError("summary contains invalid filename characters.")
-    if market_session not in ("us", "tw"):
-        raise ValueError(f"Unknown market session: {market_session}")
-    prefix = "美股盤後" if market_session == "us" else "台股收盤"
-    return output_dir / f"{prefix}EP{episode_number}｜{summary}.mp3"
+    return output_dir / f"{summary}{episode_date:%Y%m%d}.mp3"
 
 
 # Compatibility aliases keep existing imports and patches pointed at podcast.py.
@@ -828,7 +812,7 @@ def create_episode(
         )
         episode_number = next_episode_number(output_dir, market_session)
     mp3_path = build_episode_mp3_path(
-        output_dir, episode_number, summary, market_session
+        output_dir, summary, episode_date
     )
     if mp3_path.exists():
         raise FileExistsError(f"Episode MP3 already exists: {mp3_path}")
@@ -848,7 +832,7 @@ def create_episode(
         normalize_host_labels(section) for section in transcript_sections
     ]
     transcript_path.write_text(
-        f"{'美股' if market_session == 'us' else '台股'}財經 Podcast｜{episode_date.isoformat()}（台灣時間）\n\n"
+        f"{mp3_path.stem}\n\n"
         + "\n\n".join(normalized_transcript_sections)
         + "\n",
         encoding="utf-8",
@@ -908,8 +892,7 @@ def create_episode(
     duration = concatenate_mp3_chunks(audio_chunks, mp3_path)
 
     spotify_description_path = (
-        output_dir
-        / f"{'美股盤後' if market_session == 'us' else '台股收盤'}EP{episode_number}｜{summary}_Spotify說明.txt"
+        output_dir / f"{mp3_path.stem}_Spotify說明.txt"
     )
     spotify_description_path.write_text(spotify_description + "\n", encoding="utf-8")
     sources_path = output_dir / f"{episode_name}_sources.txt"
@@ -952,15 +935,17 @@ def create_subject_report(
         raise ValueError("Subject must not be empty.")
     if target_minutes < 1 or target_minutes > 120:
         raise ValueError("target_minutes must be between 1 and 120.")
-    safe_subject = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", subject).rstrip(" .")
+    safe_subject = re.sub(
+        r"^(?:(?:台股收盤|美股盤後|主題報告)(?:EP\d+)?[｜|:：\s]*)+",
+        "",
+        subject.strip(),
+    )
+    safe_subject = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", safe_subject).rstrip(" .")
     if not safe_subject:
         raise ValueError("Subject must contain characters usable in a filename.")
 
     report_date = datetime.now(TAIPEI).date()
-    report_number = next_subject_report_number(output_dir, safe_subject)
-    report_name = (
-        f"主題報告EP{report_number}｜{safe_subject}｜{report_date:%Y%m%d}"
-    )
+    report_name = f"{safe_subject}{report_date:%Y%m%d}"
     mp3_path = output_dir / f"{report_name}.mp3"
 
     client = _create_client()
@@ -983,7 +968,7 @@ def create_subject_report(
     normalized_report = normalize_host_labels(report)
     transcript_path = output_dir / f"{report_name}.txt"
     transcript_path.write_text(
-        f"主題報告｜{subject}｜{report_date.isoformat()}（台灣時間）\n\n"
+        f"{report_name}\n\n"
         f"{normalized_report}\n",
         encoding="utf-8",
     )

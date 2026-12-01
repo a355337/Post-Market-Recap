@@ -38,7 +38,6 @@ from podcast import (
     next_episode_number,
     next_market_run_at_or_after,
     next_market_workday,
-    next_subject_report_number,
     next_run_at_or_after,
     _probe_mp3_duration,
     EDGE_TTS_VOICE,
@@ -748,6 +747,15 @@ class EpisodeCacheTests(unittest.TestCase):
             self.assertTrue(mp3_path.is_file())
             self.assertFalse(cache_path.exists())
             self.assertTrue(transcript_path.is_file())
+            self.assertEqual(mp3_path.name, "市場20261123.mp3")
+            self.assertTrue(
+                transcript_path.read_text(encoding="utf-8").startswith(
+                    "市場20261123"
+                )
+            )
+            self.assertTrue(
+                (output_dir / "市場20261123_Spotify說明.txt").is_file()
+            )
 
 
 class SubjectReportTests(unittest.TestCase):
@@ -910,11 +918,14 @@ class SubjectReportTests(unittest.TestCase):
             ):
                 mp3_path = create_subject_report("量子運算", output_dir)
 
-            self.assertTrue(mp3_path.name.startswith("主題報告EP1｜量子運算｜"))
+            self.assertEqual(
+                mp3_path.stem,
+                f"量子運算{datetime.now(TAIPEI):%Y%m%d}",
+            )
             self.assertTrue(mp3_path.is_file())
             transcript = mp3_path.with_suffix(".txt").read_text(encoding="utf-8")
             self.assertIn("分析內容 [S01]", transcript)
-            self.assertIn("主題報告｜量子運算｜", transcript)
+            self.assertTrue(transcript.startswith(mp3_path.stem))
             tts_transcript = mp3_path.with_name(
                 f"{mp3_path.stem}_TTS逐字稿.txt"
             ).read_text(encoding="utf-8")
@@ -1027,7 +1038,7 @@ class EpisodeNamingTests(unittest.TestCase):
 
         self.assertEqual(len(summary), 100)
         self.assertIn("exceeded 100 characters", logs.output[0])
-        path = build_episode_mp3_path(Path("output"), 3, summary)
+        path = build_episode_mp3_path(Path("output"), summary, date(2026, 11, 23))
         self.assertLessEqual(len(summary), 100)
         self.assertEqual(path.suffix, ".mp3")
 
@@ -1075,34 +1086,37 @@ class EpisodeNamingTests(unittest.TestCase):
 
             self.assertEqual(next_episode_number(output_dir), 8)
 
-    def test_taiwan_episode_number_and_filename_are_separate(self) -> None:
+    def test_taiwan_episode_number_and_filename_uses_summary_and_date(self) -> None:
         with TemporaryDirectory() as directory:
             output_dir = Path(directory)
             (output_dir / "台股收盤EP2｜台股整理.mp3").touch()
 
             self.assertEqual(next_episode_number(output_dir, "tw"), 3)
             self.assertEqual(
-                build_episode_mp3_path(output_dir, 3, "台股整理", "tw").name,
-                "台股收盤EP3｜台股整理.mp3",
+                build_episode_mp3_path(
+                    output_dir, "台股整理", date(2026, 11, 30)
+                ).name,
+                "台股整理20261130.mp3",
             )
 
-    def test_subject_report_number_increments_for_same_subject(self) -> None:
-        with TemporaryDirectory() as directory:
-            output_dir = Path(directory)
-            (output_dir / "主題報告EP2｜量子運算｜20261120.mp3").touch()
-            (output_dir / "主題報告｜量子運算｜20261119.mp3").touch()
-            (output_dir / "主題報告EP5｜其他主題｜20261120.mp3").touch()
+    def test_mp3_path_uses_summary_and_compact_date(self) -> None:
+        path = build_episode_mp3_path(
+            Path("output"), "科技股震盪", date(2026, 11, 30)
+        )
 
-            self.assertEqual(
-                next_subject_report_number(output_dir, "量子運算"),
-                3,
-            )
-
-    def test_mp3_path_uses_windows_safe_fullwidth_separator(self) -> None:
-        path = build_episode_mp3_path(Path("output"), 3, "科技股震盪")
-
-        self.assertEqual(path.name, "美股盤後EP3｜科技股震盪.mp3")
+        self.assertEqual(path.name, "科技股震盪20261130.mp3")
         self.assertNotIn("|", path.name)
+
+    def test_episode_summary_removes_market_series_prefix(self) -> None:
+        client = Mock()
+        client.text_model.generate_content.return_value = SimpleNamespace(
+            text="「美股盤後EP2｜科技股震盪」"
+        )
+
+        self.assertEqual(
+            generate_episode_summary(client, ["逐字稿內容"]),
+            "科技股震盪",
+        )
 
 
 if __name__ == "__main__":
