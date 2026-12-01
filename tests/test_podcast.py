@@ -759,12 +759,13 @@ class EpisodeCacheTests(unittest.TestCase):
 
 
 class SubjectReportTests(unittest.TestCase):
-    def test_retries_subject_report_until_repaired_response_has_citations(self) -> None:
+    def test_subject_report_is_generated_in_chunks_until_target_met(self) -> None:
         client = Mock()
+        chunk_one = "甲" * 900 + "[S01]"
+        chunk_two = "乙" * 900 + "[S01]"
         client.text_model.generate_content.side_effect = [
-            SimpleNamespace(text="初稿內容"),
-            SimpleNamespace(text="第一次修訂仍無來源標記。"),
-            SimpleNamespace(text="第二次修訂內容 [S01]"),
+            SimpleNamespace(text=chunk_one),
+            SimpleNamespace(text=chunk_two),
         ]
         source = SourceItem(
             source_id="S01",
@@ -781,9 +782,75 @@ class SubjectReportTests(unittest.TestCase):
             "quantum computing",
             date(2026, 11, 23),
             [source],
+            6,
         )
 
-        self.assertEqual(report, "第二次修訂內容 [S01]")
+        self.assertEqual(report, f"{chunk_one}\n\n{chunk_two}")
+        self.assertEqual(cited_source_ids, {"S01"})
+        self.assertEqual(client.text_model.generate_content.call_count, 2)
+        first_prompt = client.text_model.generate_content.call_args_list[0].kwargs[
+            "contents"
+        ]
+        self.assertIn("整份報告目標約 6 分鐘", first_prompt)
+        self.assertIn("900 至\n1080 個中文字", first_prompt)
+        second_prompt = client.text_model.generate_content.call_args_list[1].kwargs[
+            "contents"
+        ]
+        self.assertIn(chunk_one, second_prompt)
+        self.assertIn("避免重述前文", second_prompt)
+
+    def test_fails_when_generated_report_does_not_meet_duration_target(self) -> None:
+        client = Mock()
+        client.text_model.generate_content.return_value = SimpleNamespace(
+            text="短稿 [S01]"
+        )
+        source = SourceItem(
+            source_id="S01",
+            category="news",
+            source_name="CNBC",
+            title="Computing industry outlook",
+            url="https://example.com/computing",
+            published="2026-11-23",
+            summary="A report about computing.",
+        )
+
+        with self.assertRaisesRegex(RuntimeError, "at least 900 are needed"):
+            generate_subject_report(
+                client,
+                "quantum computing",
+                date(2026, 11, 23),
+                [source],
+                3,
+            )
+
+        self.assertEqual(client.text_model.generate_content.call_count, 2)
+
+    def test_retries_subject_report_until_repaired_response_has_citations(self) -> None:
+        client = Mock()
+        client.text_model.generate_content.side_effect = [
+            SimpleNamespace(text="初稿內容"),
+            SimpleNamespace(text="第一次修訂仍無來源標記。"),
+            SimpleNamespace(text="第二次修訂內容" + "甲" * 900 + " [S01]"),
+        ]
+        source = SourceItem(
+            source_id="S01",
+            category="news",
+            source_name="CNBC",
+            title="Computing industry outlook",
+            url="https://example.com/computing",
+            published="2026-11-23",
+            summary="A report about computing.",
+        )
+
+        report, cited_source_ids = generate_subject_report(
+            client,
+            "quantum computing",
+            date(2026, 11, 23),
+            [source],
+            3,
+        )
+
+        self.assertEqual(report, "第二次修訂內容" + "甲" * 900 + " [S01]")
         self.assertEqual(cited_source_ids, {"S01"})
         self.assertEqual(client.text_model.generate_content.call_count, 3)
         second_repair_prompt = client.text_model.generate_content.call_args_list[2].kwargs[
@@ -796,7 +863,10 @@ class SubjectReportTests(unittest.TestCase):
         client = Mock()
         client.text_model.generate_content.side_effect = [
             SimpleNamespace(text="初稿內容"),
-            SimpleNamespace(text="修訂內容 [S01]"),
+            SimpleNamespace(text="修訂內容" + "乙" * 900 + " [S01]"),
+            SimpleNamespace(text="丙" * 900 + " [S01]"),
+            SimpleNamespace(text="丁" * 900 + " [S01]"),
+            SimpleNamespace(text="戊" * 900 + " [S01]"),
         ]
         source = SourceItem(
             source_id="S01",
@@ -816,18 +886,29 @@ class SubjectReportTests(unittest.TestCase):
             12,
         )
 
-        self.assertEqual(report, "修訂內容 [S01]")
+        self.assertEqual(
+            report,
+            "修訂內容"
+            + "乙" * 900
+            + " [S01]\n\n"
+            + "丙" * 900
+            + " [S01]\n\n"
+            + "丁" * 900
+            + " [S01]\n\n"
+            + "戊" * 900
+            + " [S01]",
+        )
         self.assertEqual(cited_source_ids, {"S01"})
-        self.assertEqual(client.text_model.generate_content.call_count, 2)
+        self.assertEqual(client.text_model.generate_content.call_count, 5)
         prompt = client.text_model.generate_content.call_args_list[0].kwargs["contents"]
         self.assertIn("quantum computing", prompt)
         self.assertIn("依語意判斷", prompt)
-        self.assertIn("約 12 分鐘", prompt)
-        self.assertIn("8256 至 9120 個中文字", prompt)
+        self.assertIn("整份報告目標約 12 分鐘", prompt)
+        self.assertIn("900 至\n1080 個中文字", prompt)
         repair_prompt = client.text_model.generate_content.call_args_list[1].kwargs[
             "contents"
         ]
-        self.assertIn("維持原稿篇幅", repair_prompt)
+        self.assertIn("維持這一段至少 900 個中文字", repair_prompt)
 
     def test_stops_when_no_sources_are_relevant_to_the_subject(self) -> None:
         client = Mock()

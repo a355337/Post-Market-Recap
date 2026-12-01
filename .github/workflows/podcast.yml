@@ -12,7 +12,7 @@ on:
         required: true
         type: string
       minute:
-        description: Target length in minutes (1-120)
+        description: Target audio duration in minutes (1-120)
         required: false
         default: "30"
         type: string
