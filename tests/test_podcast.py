@@ -24,6 +24,7 @@ from podcast import (
     _generate_content,
     _run_with_progress_logging,
     AdkTextModel,
+    build_adk_gemini_model,
     build_episode_mp3_path,
     create_episode,
     create_subject_report,
@@ -128,27 +129,27 @@ class AdkClientTests(unittest.TestCase):
 
     def test_configures_bounded_exponential_retries_for_retryable_errors(self) -> None:
         with (
-            patch.dict("os.environ", {"GEMINI_API_KEY": "test-key"}),
-            patch("podcast.genai.Client") as client_factory,
+            patch("podcast.Gemini") as gemini_factory,
+            patch("podcast.types.HttpRetryOptions") as retry_factory,
         ):
-            client = _create_client()
+            build_adk_gemini_model("gemini-test", "test-key")
 
-        client_factory.assert_called_once_with(
-            api_key="test-key",
-            http_options={
-                "api_version": "v1beta",
-                "retry_options": {
-                    "attempts": 5,
-                    "initial_delay": 1.0,
-                    "max_delay": 60.0,
-                    "exp_base": 2.0,
-                    "jitter": 1.0,
-                    "http_status_codes": [429, 503],
-                },
+        retry_factory.assert_called_once_with(
+            attempts=5,
+            initial_delay=1.0,
+            max_delay=60.0,
+            exp_base=2.0,
+            jitter=1.0,
+            http_status_codes=[429, 503],
+        )
+        gemini_factory.assert_called_once_with(
+            model="gemini-test",
+            retry_options=retry_factory.return_value,
+            client_kwargs={
+                "http_options": {"api_version": "v1beta"},
+                "api_key": "test-key",
             },
         )
-        self.assertEqual(client.text_model.api_key, "test-key")
-        self.assertIs(client.audio_client, client_factory.return_value)
 
     def test_create_client_accepts_google_api_key_for_adk(self) -> None:
         with (
@@ -157,7 +158,7 @@ class AdkClientTests(unittest.TestCase):
                 {"GEMINI_API_KEY": "", "GOOGLE_API_KEY": "test-key"},
                 clear=True,
             ),
-            patch("podcast.genai.Client"),
+            patch("podcast.build_adk_gemini_model"),
         ):
             client = _create_client()
 
@@ -936,7 +937,7 @@ class SubjectReportTests(unittest.TestCase):
             self.assertEqual(generate_report.call_args.args[4], 30)
             synthesize.assert_called_once()
             self.assertEqual(
-                synthesize.call_args.args[1],
+                synthesize.call_args.args[0],
                 "分析內容",
             )
             generate_report.assert_called_once()
