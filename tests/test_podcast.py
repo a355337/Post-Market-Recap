@@ -915,6 +915,36 @@ class SubjectReportTests(unittest.TestCase):
         ]
         self.assertIn("上一版草稿沒有任何來源標記", second_repair_prompt)
         self.assertIn("第一次修訂仍無來源標記。", second_repair_prompt)
+        self.assertIn("半形 ASCII 方括號", second_repair_prompt)
+        self.assertIn("本段可用來源 ID：S01", second_repair_prompt)
+
+    def test_normalizes_fullwidth_subject_report_source_markers(self) -> None:
+        client = Mock()
+        draft = "乙" * 900 + " ［s01］"
+        client.text_model.generate_content.return_value = SimpleNamespace(
+            text=draft
+        )
+        source = SourceItem(
+            source_id="S01",
+            category="news",
+            source_name="CNBC",
+            title="Computing industry outlook",
+            url="https://example.com/computing",
+            published="2026-11-23",
+            summary="A report about computing.",
+        )
+
+        report, cited_source_ids = generate_subject_report(
+            client,
+            "quantum computing",
+            date(2026, 11, 23),
+            [source],
+            3,
+        )
+
+        self.assertEqual(report, "乙" * 900 + " [S01]")
+        self.assertEqual(cited_source_ids, {"S01"})
+        self.assertEqual(client.text_model.generate_content.call_count, 1)
 
     def test_repairs_subject_report_without_source_citations(self) -> None:
         client = Mock()
