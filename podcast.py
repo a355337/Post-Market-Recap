@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import argparse
-import asyncio
+import base64
 import io
 import logging
 import os
@@ -10,6 +10,7 @@ import subprocess
 import tempfile
 import threading
 import time
+import wave
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
@@ -18,9 +19,8 @@ from typing import Any
 from uuid import uuid4
 
 import imageio_ffmpeg
-import edge_tts
 from dotenv import load_dotenv
-from edge_tts.exceptions import EdgeTTSException
+from google import genai
 from google.adk.agents import Agent
 from google.adk.models import Gemini
 from google.adk.runners import Runner
@@ -50,10 +50,11 @@ RECENT_SCRIPT_CHAR_LIMIT = 2500
 EPISODE_SUMMARY_CHAR_LIMIT = 100
 SPOTIFY_DESCRIPTION_CHAR_LIMIT = 1000
 NO_RELEVANT_SUBJECT_SOURCES = "目前收集到的資料沒有與主題直接相關的來源。"
-# Edit Gemini text and edge-tts voice settings here.
+# Edit Gemini model and voice settings here.
 # GEMINI_TEXT_MODEL = "gemini-4-hydrogen"
 GEMINI_TEXT_MODEL = "gemini-3.5-flash-lite"
-EDGE_TTS_VOICE = "zh-TW-HsiaoChenNeural"
+GEMINI_TTS_MODEL = "gemini-3.5-flash-lite-tts"
+GEMINI_TTS_HOST_A_VOICE = "voice_x3oo1ycwy9ne"
 # SEC EDGAR requires a descriptive User-Agent with a real contact address.
 SEC_USER_AGENT = "TaiwanMarketPodcast/1.0 (a355337@gmail.com)"
 TTS_HOST_A_LABEL = "陳知衡"
@@ -147,6 +148,11 @@ class AdkTextModel:
 @dataclass(frozen=True)
 class PodcastClient:
     text_model: AdkTextModel
+    audio_client: genai.Client
+
+    @property
+    def interactions(self) -> Any:
+        return self.audio_client.interactions
 
 
 def _run_with_progress_logging(operation: str, request: Callable[[], Any]) -> Any:
@@ -684,28 +690,56 @@ def prepare_tts_text(text: str) -> str:
     return re.sub(r"\s*\[S\d+\]", "", normalized).strip()
 
 
-def synthesize_section(text: str) -> bytes:
+def synthesize_section(client: Any, text: str) -> bytes:
     text = normalize_host_labels(text)
-    voice = EDGE_TTS_VOICE
+    host_voice = GEMINI_TTS_HOST_A_VOICE
+    tts_model = GEMINI_TTS_MODEL
     logger.info(
-        "TTS request starting: engine=edge-tts, voice=%s",
-        voice,
+        "TTS request starting: model=%s, host_voice=%s",
+        tts_model,
+        host_voice,
     )
+    response = client.interactions.create(
+        model=tts_model,
+        input=[
+            {
+                "type": "user_input",
+                "content": [
+                    {
+                        "type": "text",
+                        "text": text,
+                        "annotations": [
+                            {
+                                "type": "speech_metadata",
+                                "style": "沉穩、理性且具市場分析感的資深財經主播，語速平穩",
+                            }
+                        ],
+                    }
+                ],
+            }
+        ],
+        response_format={"type": "audio"},
+        generation_config={
+            "speech_config": [
+                {"voice": host_voice},
+            ]
+        },
+    )
+    audio = getattr(getattr(response, "output_audio", None), "data", None)
+    if not isinstance(audio, str) or not audio:
+        raise RuntimeError("Gemini TTS did not return audio data.")
+    return base64.b64decode(audio, validate=True)
 
-    async def stream_audio() -> bytes:
-        audio_chunks: list[bytes] = []
-        communicate = edge_tts.Communicate(text, voice)
-        async for message in communicate.stream():
-            if message["type"] == "audio":
-                audio_data = message.get("data")
-                if not isinstance(audio_data, bytes) or not audio_data:
-                    raise RuntimeError("edge-tts returned an invalid audio chunk.")
-                audio_chunks.append(audio_data)
-        if not audio_chunks:
-            raise RuntimeError("edge-tts did not return audio data.")
-        return b"".join(audio_chunks)
 
-    return asyncio.run(stream_audio())
+def _wave_duration(audio: bytes) -> float:
+    with wave.open(io.BytesIO(audio), "rb") as wav_file:
+        if wav_file.getcomptype() != "NONE":
+            raise ValueError(
+                "Gemini returned a compressed WAV stream that cannot be concatenated."
+            )
+        if wav_file.getframerate() <= 0:
+            raise ValueError("Gemini returned WAV audio with an invalid sample rate.")
+        return wav_file.getnframes() / wav_file.getframerate()
 
 
 def _probe_mp3_duration(mp3_path: Path) -> float:
@@ -737,28 +771,28 @@ def _concat_file_entry(path: Path) -> str:
     return f"file '{escaped_path}'"
 
 
-def concatenate_mp3_chunks(chunks: list[bytes], output_path: Path) -> float:
+def convert_wav_chunks_to_mp3(chunks: list[bytes], output_path: Path) -> float:
     if not chunks:
         raise ValueError("Cannot create an episode without audio.")
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
+    for chunk in chunks:
+        _wave_duration(chunk)
     ffmpeg_path = imageio_ffmpeg.get_ffmpeg_exe()
 
     with tempfile.TemporaryDirectory(
         prefix="market_podcast_", dir=output_path.parent
     ) as temporary_directory:
         temporary_path = Path(temporary_directory)
-        mp3_paths: list[Path] = []
+        wav_paths: list[Path] = []
         for index, chunk in enumerate(chunks, start=1):
-            if not chunk:
-                raise ValueError(f"MP3 audio chunk {index} is empty.")
-            mp3_path = temporary_path / f"part_{index:02d}.mp3"
-            mp3_path.write_bytes(chunk)
-            mp3_paths.append(mp3_path)
+            wav_path = temporary_path / f"part_{index:02d}.wav"
+            wav_path.write_bytes(chunk)
+            wav_paths.append(wav_path)
 
         concat_list = temporary_path / "audio_parts.txt"
         concat_list.write_text(
-            "\n".join(_concat_file_entry(path) for path in mp3_paths),
+            "\n".join(_concat_file_entry(path) for path in wav_paths),
             encoding="utf-8",
         )
         temporary_mp3 = temporary_path / output_path.name
@@ -789,7 +823,7 @@ def concatenate_mp3_chunks(chunks: list[bytes], output_path: Path) -> float:
             )
         except subprocess.CalledProcessError as error:
             detail = error.stderr.strip() or "no diagnostic output"
-            raise RuntimeError(f"MP3 concatenation failed: {detail}") from error
+            raise RuntimeError(f"MP3 conversion failed: {detail}") from error
         if not temporary_mp3.is_file() or temporary_mp3.stat().st_size == 0:
             raise RuntimeError("FFmpeg completed without producing an MP3 file.")
         temporary_mp3.replace(output_path)
@@ -804,7 +838,21 @@ def _create_client() -> PodcastClient:
             "GEMINI_API_KEY or GOOGLE_API_KEY is missing. "
             "Add one to the .env file or environment."
         )
-    return PodcastClient(text_model=AdkTextModel(api_key))
+    audio_client = genai.Client(
+        api_key=api_key,
+        http_options={
+            "api_version": "v1beta",
+            "retry_options": {
+                "attempts": GEMINI_RETRY_ATTEMPTS,
+                "initial_delay": GEMINI_RETRY_INITIAL_DELAY,
+                "max_delay": GEMINI_RETRY_MAX_DELAY,
+                "exp_base": 2.0,
+                "jitter": 1.0,
+                "http_status_codes": [429, 503],
+            },
+        },
+    )
+    return PodcastClient(text_model=AdkTextModel(api_key), audio_client=audio_client)
 
 
 def create_episode(
@@ -930,7 +978,7 @@ def create_episode(
         try:
             audio = _run_with_progress_logging(
                 f"TTS synthesis batch {batch_number}/{len(tts_batches)}",
-                lambda: synthesize_section(audio_text),
+                lambda: synthesize_section(client, audio_text),
             )
         except KeyboardInterrupt:
             logger.exception(
@@ -957,7 +1005,7 @@ def create_episode(
         )
         audio_chunks.append(audio)
 
-    duration = concatenate_mp3_chunks(audio_chunks, mp3_path)
+    duration = convert_wav_chunks_to_mp3(audio_chunks, mp3_path)
 
     spotify_description_path = (
         output_dir / f"{mp3_path.stem}_Spotify說明.txt"
@@ -1065,7 +1113,7 @@ def create_subject_report(
     try:
         audio = _run_with_progress_logging(
             "Subject report TTS synthesis",
-            lambda: synthesize_section(audio_text),
+            lambda: synthesize_section(client, audio_text),
         )
     except KeyboardInterrupt:
         logger.exception(
@@ -1079,7 +1127,7 @@ def create_subject_report(
             time.monotonic() - started_at,
         )
         raise
-    duration = concatenate_mp3_chunks([audio], mp3_path)
+    duration = convert_wav_chunks_to_mp3([audio], mp3_path)
     transcript_characters = len(re.sub(r"\s+", "", audio_text))
     actual_minutes = duration / 60
     measured_characters_per_minute = transcript_characters / actual_minutes
@@ -1138,7 +1186,7 @@ def run_scheduler(output_dir: Path) -> None:
         market_session = "us" if next_run.hour == 6 else "tw"
         try:
             run_once(output_dir, market_session=market_session)
-        except (APIError, EdgeTTSException, OSError, RuntimeError, ValueError):
+        except (APIError, OSError, RuntimeError, ValueError):
             logger.exception(
                 "Podcast generation failed; scheduler will retry at the next scheduled time."
             )
@@ -1201,10 +1249,10 @@ def _parse_args() -> argparse.Namespace:
 
 
 def confirm_gemini_settings() -> None:
-    print("請確認以下 Gemini 文字模型／edge-tts 語音設定（修改請先到 podcast.py 頂部的設定區）：")
+    print("請確認以下 Gemini／Google ADK 設定（修改請先到 podcast.py 頂部的設定區）：")
     print(f"  文字模型（Google ADK Agent）：{GEMINI_TEXT_MODEL}")
-    print("  TTS 引擎：edge-tts 7.4.1")
-    print(f"  TTS Voice：{EDGE_TTS_VOICE}")
+    print(f"  TTS 模型：{GEMINI_TTS_MODEL}")
+    print(f"  主持人 Voice ID：{GEMINI_TTS_HOST_A_VOICE}")
     response = input("確認無誤請按 Enter；輸入其他內容則取消啟動：").strip()
     if response:
         raise SystemExit("已取消啟動。請先確認 podcast.py 頂部的 Gemini／Google ADK 設定。")

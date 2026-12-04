@@ -1,6 +1,6 @@
 # 台美股每日收盤 Podcast
 
-每天台灣時間早上 06:00 與下午 17:00，各產生一集約 30 分鐘的繁體中文單一主持人 Podcast。早上聚焦最近一個美股交易日，下午聚焦台股收盤；若對應市場休市，則整理近期台美新聞並展望該市場下一個開盤日。節目以 RSS／官方資料為來源，由 Google Agent Development Kit（ADK）中的 Gemini Agent 撰稿，再使用 edge-tts 7.4.1 合成 MP3；每集另存逐字稿與來源清單。
+每天台灣時間早上 06:00 與下午 17:00，各產生一集約 30 分鐘的繁體中文單一主持人 Podcast。早上聚焦最近一個美股交易日，下午聚焦台股收盤；若對應市場休市，則整理近期台美新聞並展望該市場下一個開盤日。節目以 RSS／官方資料為來源，由 Google Agent Development Kit（ADK）中的 Gemini Agent 撰稿與合成 MP3；每集另存逐字稿與來源清單。
 
 ## 安裝
 
@@ -73,7 +73,7 @@ Copy-Item .env.example .env
 .\.venv\Scripts\python.exe podcast.py --subject 黃仁勳 --minute 10
 ```
 
-每次執行會用指定主題動態查詢 Google News RSS，並合併現有 RSS、SEC 與行情資料；文字模型依語意判斷相關來源，不依賴特定人物、公司或主題的程式碼別名。報告只根據提供且相關的來源撰寫；若沒有可引用的資料就會停止，不會憑空生成。`--minute` 可指定主題報告的目標音訊長度（預設 30 分鐘，允許 1 至 120 分鐘）。報告會分段撰寫，依每分鐘至少 300 個非空白中文字估算目標篇幅；這個估算依既有 MP3 的實測速度調整。若來源不足或生成內容未達目標下限，程式會明確報錯，不會合成明顯過短的音訊。實際秒數仍會受文字密度與 TTS 音訊長度影響。每次 MP3 完成後，程式會量測輸出 MP3 長度，並將指定/實際分鐘數、送入 TTS 的非空白字數、實測字/分鐘，以及依「本次字數 × 指定分鐘 ÷ 實際分鐘」推算的下次目標字數，存成 `_時長分析.txt`。報告會附引用與來源清單，並使用 edge-tts 7.4.1 及固定繁體中文聲線；主題報告檔名為 `<主題><年月日>.mp3`，例如 `黃仁勳20261127.mp3`，逐字稿使用相同檔名主體並存為 `.txt`，送交 TTS 前已清除來源標註的文字另存為 `_TTS逐字稿.txt`，來源另存 `_sources.txt`。
+每次執行會用指定主題動態查詢 Google News RSS，並合併現有 RSS、SEC 與行情資料；文字模型依語意判斷相關來源，不依賴特定人物、公司或主題的程式碼別名。報告只根據提供且相關的來源撰寫；若沒有可引用的資料就會停止，不會憑空生成。`--minute` 可指定主題報告的目標音訊長度（預設 30 分鐘，允許 1 至 120 分鐘）。報告會分段撰寫，依每分鐘至少 300 個非空白中文字估算目標篇幅；這個估算依既有 MP3 的實測速度調整。若來源不足或生成內容未達目標下限，程式會明確報錯，不會合成明顯過短的音訊。實際秒數仍會受文字密度與 TTS 音訊長度影響。每次 MP3 完成後，程式會量測輸出 MP3 長度，並將指定/實際分鐘數、送入 TTS 的非空白字數、實測字/分鐘，以及依「本次字數 × 指定分鐘 ÷ 實際分鐘」推算的下次目標字數，存成 `_時長分析.txt`。報告會附引用與來源清單，並使用 Gemini TTS 及固定主持人 Voice ID；主題報告檔名為 `<主題><年月日>.mp3`，例如 `黃仁勳20261127.mp3`，逐字稿使用相同檔名主體並存為 `.txt`，送交 TTS 前已清除來源標註的文字另存為 `_TTS逐字稿.txt`，來源另存 `_sources.txt`。
 
 ## GitHub Actions 自動生成與 GitHub Pages 發布
 
@@ -114,15 +114,15 @@ Unregister-ScheduledTask -TaskName TaiwanMarketPodcast -Confirm:$false
 
 ## 輸出與設定
 
-預設輸出在 `output/`：MP3、逐字稿、Spotify 說明、來源清單及執行記錄。每日 MP3 標題由本集重點摘要加台灣日期組成，格式為 `<重點><年月日>.mp3`；主題報告則為 `<主題><年月日>.mp3`，標題不含「台股收盤」、「美股盤後」、「主題報告」或 EP 編號。另產生 Spotify 摘要 sidecar，可直接複製到 Spotify。程式從 CNBC、聯準會與 BLS RSS 收集資料，並分別搜尋台股與美股近期新聞，再交給 Google ADK 的 Gemini Agent 撰稿，並由 edge-tts 合成語音；不使用 Google Search grounding。SEC 8-K feed 與 Twelve Data 行情可選擇設定；行情以 SPY、QQQ、DIA ETF 作為指數代理，並非指數本身的點位。未設定行情 API 時，節目不會猜測點位或漲跌幅。
+預設輸出在 `output/`：MP3、逐字稿、Spotify 說明、來源清單及執行記錄。每日 MP3 標題由本集重點摘要加台灣日期組成，格式為 `<重點><年月日>.mp3`；主題報告則為 `<主題><年月日>.mp3`，標題不含「台股收盤」、「美股盤後」、「主題報告」或 EP 編號。另產生 Spotify 摘要 sidecar，可直接複製到 Spotify。程式從 CNBC、聯準會與 BLS RSS 收集資料，並分別搜尋台股與美股近期新聞，再交給 Google ADK 的 Gemini Agent 撰稿與合成語音；不使用 Google Search grounding。SEC 8-K feed 與 Twelve Data 行情可選擇設定；行情以 SPY、QQQ、DIA ETF 作為指數代理，並非指數本身的點位。未設定行情 API 時，節目不會猜測點位或漲跌幅。
 
 撰稿時會把輸出資料夾中最近三集逐字稿（每集最多 2,500 字元）附在提示中，協助延續敘事並避免重複。前集內容僅作脈絡參考，不能作為新聞事實或行情數字的依據；所有事實仍須由本段最新來源支持。
 
 逐字稿會在開始 TTS 前寫入 `.txt` 並保留；實際送交 TTS 前也會將主持人標籤與來源標註清理乾淨，並另存為 `_TTS逐字稿.txt`。摘要、來源與逐字稿也會暫存為當日快取；若 TTS 失敗，重新執行會沿用快取，不必重新收集來源或生成逐字稿。整集成功後會刪除快取檔，但不會刪除逐字稿。
 
-預設文字模型為 `gemini-3.5-flash-lite`，由 Google ADK Agent/Runner 呼叫；語音由 `edge-tts==7.4.1` 使用 `zh-TW-HsiaoChenNeural` 聲線合成。配音為單一主持人連續獨白。若要查看可用聲線，可執行 `.\.venv\Scripts\python.exe -m edge_tts --list-voices`；要更換固定聲線，請修改 [podcast.py](podcast.py) 的 `EDGE_TTS_VOICE`。SEC EDGAR User-Agent 固定於 `podcast.py`，並使用 `a355337@gmail.com` 作為聯絡 Email。若要行情代理報價，設定 [Twelve Data API key](https://twelvedata.com/)，每集會查詢 SPY、QQQ、DIA 三個 ETF。RSS 失敗會記錄警告；所有來源都無法取得時，程式會停止而不讓 Gemini 補猜資料。腳本會記錄實際音訊長度；播讀速度與模型生成內容會使每集長度略有差異。
+預設文字模型為 `gemini-3.5-flash-lite`，由 Google ADK Agent/Runner 呼叫；語音模型為 `gemini-3.5-flash-lite-tts`，並使用固定單人 Voice ID `voice_x3oo1ycwy9ne`，套用沉穩、理性的財經主播播報風格。SEC EDGAR User-Agent 固定於 `podcast.py`，並使用 `a355337@gmail.com` 作為聯絡 Email。若要行情代理報價，設定 [Twelve Data API key](https://twelvedata.com/)，每集會查詢 SPY、QQQ、DIA 三個 ETF。RSS 失敗會記錄警告；所有來源都無法取得時，程式會停止而不讓 Gemini 補猜資料。腳本會記錄實際音訊長度；播讀速度與模型生成內容會使每集長度略有差異。
 
-Google ADK 的 Gemini 文字模型遇到 HTTP 429（速率限制）或 503（服務暫時無法使用）時，會最多嘗試 5 次（含首次請求），以指數退避加隨機抖動等待後重送，退避上限為 60 秒。edge-tts 使用套件預設的連線重試；其他語音合成錯誤會明確回報。若生成失敗，手動 `--once` 會報錯結束；常駐排程會記錄錯誤，並於下一個台灣時間 06:00 或 17:00 時段再試。
+Google ADK 與 Google GenAI SDK 遇到 HTTP 429（速率限制）或 503（服務暫時無法使用）時，會最多嘗試 5 次（含首次請求），以指數退避加隨機抖動等待後重送，退避上限為 60 秒。其他錯誤直接回報。若重試仍失敗，手動 `--once` 會報錯結束；常駐排程會記錄錯誤，並於下一個台灣時間 06:00 或 17:00 時段再試。
 
 若文字模型未在單元稿中提供來源標記，程式會額外要求修訂一次，並重新驗證標記；修訂後仍無有效來源標記時會明確報錯。
 
