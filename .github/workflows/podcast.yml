@@ -2,9 +2,9 @@ name: Generate and publish podcast
 
 on:
   schedule:
-    # 22:00 UTC is 06:00 the following day in Taipei; 09:00 UTC is 17:00.
-    - cron: "0 22 * * *"
-    - cron: "0 9 * * *"
+    # 21:00 UTC is 05:00 the following day in Taipei; 08:00 UTC is 16:00.
+    - cron: "0 21 * * *"
+    - cron: "0 8 * * *"
   workflow_dispatch:
     inputs:
       subject:
@@ -12,7 +12,7 @@ on:
         required: true
         type: string
       minute:
-        description: Target length in minutes (1-120)
+        description: Target audio duration in minutes (1-120)
         required: false
         default: "30"
         type: string
@@ -28,28 +28,32 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # test:
-  #   runs-on: ubuntu-latest
-  #   strategy:
-  #     matrix:
-  #       python-version: ["3.11", "3.12"]
-  #   steps:
-  #     - name: Check out source
-  #       uses: actions/checkout@v4
+  test:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.11", "3.12"]
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
 
-  #     - name: Set up Python
-  #       uses: actions/setup-python@v5
-  #       with:
-  #         python-version: ${{ matrix.python-version }}
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: requirements.txt
 
-  #     - name: Install dependencies
-  #       run: python -m pip install -r requirements.txt
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
 
-  #     - name: Run unit tests
-  #       run: python -m unittest discover -s tests -v
+      - name: Run unit tests
+        run: python -m unittest discover -s tests -v
 
   generate:
-    # needs: test
+    needs: test
+    if: ${{ always() && (needs.test.result == 'success' || needs.test.result == 'skipped') }}
     runs-on: ubuntu-latest
     steps:
       - name: Check out source
@@ -69,6 +73,8 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
 
       - name: Install dependencies
         run: python -m pip install -r requirements.txt
@@ -83,14 +89,20 @@ jobs:
           SCHEDULE_CRON: ${{ github.event.schedule }}
         run: |
           if [[ "$GITHUB_EVENT_NAME" == "schedule" ]]; then
-            if [[ "$SCHEDULE_CRON" == "0 22 * * *" ]]; then
-              market_session="us"
-            elif [[ "$SCHEDULE_CRON" == "0 9 * * *" ]]; then
-              market_session="tw"
-            else
-              echo "Unknown schedule cron: $SCHEDULE_CRON" >&2
-              exit 1
-            fi
+            echo "Scheduled cron: $SCHEDULE_CRON"
+            case "$SCHEDULE_CRON" in
+              "0 21 * * *")
+                market_session="us"
+                ;;
+              "0 8 * * *")
+                market_session="tw"
+                ;;
+              *)
+                echo "Unknown schedule cron: $SCHEDULE_CRON" >&2
+                exit 1
+                ;;
+            esac
+            echo "Market session: $market_session"
             python podcast.py --once --yes --market-session "$market_session"
           else
             python podcast.py --subject "$SUBJECT" --minute "$MINUTE" --yes

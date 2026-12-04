@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import io
 import time as time_module
 import unittest
@@ -24,6 +25,7 @@ from podcast import (
     _generate_content,
     _run_with_progress_logging,
     AdkTextModel,
+    build_adk_gemini_model,
     build_episode_mp3_path,
     create_episode,
     create_subject_report,
@@ -37,11 +39,16 @@ from podcast import (
     next_episode_number,
     next_market_run_at_or_after,
     next_market_workday,
-    next_subject_report_number,
     next_run_at_or_after,
     _probe_mp3_duration,
-    EDGE_TTS_VOICE,
+    _synthesize_tts_chunk,
+    GEMINI_TTS_HOST_A_VOICE,
+    GEMINI_TTS_MAX_CHARS_PER_REQUEST,
+    GEMINI_TTS_MIN_REQUEST_INTERVAL_SECONDS,
+    GEMINI_TTS_MODEL,
+    GEMINI_TTS_REQUESTS_PER_MINUTE,
     synthesize_section,
+    split_tts_text,
     confirm_gemini_settings,
     run_once,
 )
@@ -60,9 +67,21 @@ class AdkClientTests(unittest.TestCase):
             "文字模型（Google ADK Agent）：gemini-3.5-flash-lite",
             output.getvalue(),
         )
-        self.assertIn("TTS 引擎：edge-tts 7.4.1", output.getvalue())
+        self.assertIn(f"TTS 模型：{GEMINI_TTS_MODEL}", output.getvalue())
         self.assertIn(
-            f"TTS Voice：{EDGE_TTS_VOICE}",
+            f"主持人 Voice ID：{GEMINI_TTS_HOST_A_VOICE}",
+            output.getvalue(),
+        )
+        self.assertIn(
+            f"每分鐘最多 {GEMINI_TTS_REQUESTS_PER_MINUTE} 次",
+            output.getvalue(),
+        )
+        self.assertIn(
+            f"每次最多 {GEMINI_TTS_MAX_CHARS_PER_REQUEST} 字元",
+            output.getvalue(),
+        )
+        self.assertIn(
+            f"請求間隔 {GEMINI_TTS_MIN_REQUEST_INTERVAL_SECONDS:.0f} 秒",
             output.getvalue(),
         )
 
@@ -128,27 +147,27 @@ class AdkClientTests(unittest.TestCase):
 
     def test_configures_bounded_exponential_retries_for_retryable_errors(self) -> None:
         with (
-            patch.dict("os.environ", {"GEMINI_API_KEY": "test-key"}),
-            patch("podcast.genai.Client") as client_factory,
+            patch("podcast.Gemini") as gemini_factory,
+            patch("podcast.types.HttpRetryOptions") as retry_factory,
         ):
-            client = _create_client()
+            build_adk_gemini_model("gemini-test", "test-key")
 
-        client_factory.assert_called_once_with(
-            api_key="test-key",
-            http_options={
-                "api_version": "v1beta",
-                "retry_options": {
-                    "attempts": 5,
-                    "initial_delay": 1.0,
-                    "max_delay": 60.0,
-                    "exp_base": 2.0,
-                    "jitter": 1.0,
-                    "http_status_codes": [429, 503],
-                },
+        retry_factory.assert_called_once_with(
+            attempts=5,
+            initial_delay=1.0,
+            max_delay=60.0,
+            exp_base=2.0,
+            jitter=1.0,
+            http_status_codes=[429, 503],
+        )
+        gemini_factory.assert_called_once_with(
+            model="gemini-test",
+            retry_options=retry_factory.return_value,
+            client_kwargs={
+                "http_options": {"api_version": "v1beta"},
+                "api_key": "test-key",
             },
         )
-        self.assertEqual(client.text_model.api_key, "test-key")
-        self.assertIs(client.audio_client, client_factory.return_value)
 
     def test_create_client_accepts_google_api_key_for_adk(self) -> None:
         with (
@@ -157,11 +176,31 @@ class AdkClientTests(unittest.TestCase):
                 {"GEMINI_API_KEY": "", "GOOGLE_API_KEY": "test-key"},
                 clear=True,
             ),
-            patch("podcast.genai.Client"),
+            patch("podcast.build_adk_gemini_model"),
+            patch("podcast.genai.Client") as client_factory,
         ):
             client = _create_client()
 
         self.assertEqual(client.text_model.api_key, "test-key")
+        self.assertIs(client.audio_client, client_factory.return_value)
+
+    def test_create_client_spaces_tts_retries_to_match_request_rate_limit(self) -> None:
+        with (
+            patch.dict("os.environ", {"GEMINI_API_KEY": "test-key"}, clear=True),
+            patch("podcast.build_adk_gemini_model"),
+            patch("podcast.genai.Client") as client_factory,
+        ):
+            _create_client()
+
+        retry_options = client_factory.call_args.kwargs["http_options"][
+            "retry_options"
+        ]
+        self.assertEqual(
+            retry_options["initial_delay"],
+            GEMINI_TTS_MIN_REQUEST_INTERVAL_SECONDS,
+        )
+        self.assertEqual(retry_options["attempts"], 5)
+        self.assertEqual(retry_options["http_status_codes"], [429, 503])
 
     def test_adk_agent_uses_configured_model_key_and_returns_final_text(self) -> None:
         final_event = SimpleNamespace(
@@ -223,8 +262,12 @@ class SchedulerTests(unittest.TestCase):
         ).read_text(encoding="utf-8")
 
         self.assertIn("TZ: Asia/Taipei", workflow)
-        self.assertIn('cron: "0 22 * * *"', workflow)
-        self.assertIn('cron: "0 9 * * *"', workflow)
+        self.assertIn('cron: "0 21 * * *"', workflow)
+        self.assertIn('cron: "0 8 * * *"', workflow)
+        self.assertIn('"0 21 * * *")', workflow)
+        self.assertIn('market_session="us"', workflow)
+        self.assertIn('"0 8 * * *")', workflow)
+        self.assertIn('market_session="tw"', workflow)
 
     def test_github_workflow_uploads_debug_artifacts_even_after_failure(self) -> None:
         workflow = (
@@ -240,17 +283,29 @@ class SchedulerTests(unittest.TestCase):
         self.assertIn("output/*_TTS逐字稿.txt", workflow)
         self.assertIn("retention-days: 30", workflow)
 
-    def test_next_run_uses_taipei_time_and_six_am(self) -> None:
-        now = datetime(2026, 11, 20, 5, 0, tzinfo=TAIPEI)
+    def test_scheduled_workflow_skips_test_matrix_to_save_runner_minutes(self) -> None:
+        workflow = (
+            Path(__file__).resolve().parents[1]
+            / ".github"
+            / "workflows"
+            / "podcast.yml"
+        ).read_text(encoding="utf-8")
+
+        self.assertIn("if: github.event_name == 'workflow_dispatch'", workflow)
+        self.assertIn("needs.test.result == 'skipped'", workflow)
+        self.assertEqual(workflow.count("cache: pip"), 2)
+
+    def test_next_run_uses_taipei_time_and_five_am(self) -> None:
+        now = datetime(2026, 11, 20, 4, 0, tzinfo=TAIPEI)
         next_run = next_run_at_or_after(now)
-        self.assertEqual(next_run.time(), time(6, 0, tzinfo=TAIPEI))
+        self.assertEqual(next_run.time(), time(5, 0, tzinfo=TAIPEI))
         self.assertEqual(next_run.date(), now.date())
 
-    def test_next_run_moves_to_future_on_or_after_six(self) -> None:
-        now = datetime(2026, 11, 20, 6, 1, tzinfo=TAIPEI)
+    def test_next_run_moves_to_future_on_or_after_five(self) -> None:
+        now = datetime(2026, 11, 20, 5, 1, tzinfo=TAIPEI)
         next_run = next_run_at_or_after(now)
         self.assertGreaterEqual(next_run, now)
-        self.assertEqual(next_run.hour, 6)
+        self.assertEqual(next_run.hour, 5)
         self.assertEqual(next_run.minute, 0)
 
     def test_naive_datetime_is_rejected(self) -> None:
@@ -266,20 +321,20 @@ class SchedulerTests(unittest.TestCase):
             date(2026, 11, 27),
         )
 
-    def test_market_schedule_runs_daily_at_six_and_seventeen(self) -> None:
-        before_six = datetime(2026, 11, 21, 5, 30, tzinfo=TAIPEI)
-        after_six = datetime(2026, 11, 21, 6, 1, tzinfo=TAIPEI)
-        after_seventeen = datetime(2026, 11, 21, 17, 1, tzinfo=TAIPEI)
+    def test_market_schedule_runs_daily_at_five_and_sixteen(self) -> None:
+        before_five = datetime(2026, 11, 21, 4, 30, tzinfo=TAIPEI)
+        after_five = datetime(2026, 11, 21, 5, 1, tzinfo=TAIPEI)
+        after_sixteen = datetime(2026, 11, 21, 16, 1, tzinfo=TAIPEI)
 
-        self.assertEqual(next_market_run_at_or_after(before_six).hour, 6)
-        self.assertEqual(next_market_run_at_or_after(after_six).hour, 17)
-        next_day_run = next_market_run_at_or_after(after_seventeen)
+        self.assertEqual(next_market_run_at_or_after(before_five).hour, 5)
+        self.assertEqual(next_market_run_at_or_after(after_five).hour, 16)
+        next_day_run = next_market_run_at_or_after(after_sixteen)
         self.assertEqual(next_day_run.date(), date(2026, 11, 22))
-        self.assertEqual(next_day_run.hour, 6)
+        self.assertEqual(next_day_run.hour, 5)
 
     def test_market_session_runs_even_on_weekends(self) -> None:
         output_dir = Path("output")
-        weekend = datetime(2026, 11, 21, 17, 0, tzinfo=TAIPEI)
+        weekend = datetime(2026, 11, 21, 16, 0, tzinfo=TAIPEI)
 
         with (
             patch("podcast.datetime") as datetime_mock,
@@ -721,7 +776,9 @@ class EpisodeCacheTests(unittest.TestCase):
                     "podcast.synthesize_section",
                     side_effect=[RuntimeError("TTS failed"), b"audio-1", b"audio-2"],
                 ) as synthesize,
-                patch("podcast.concatenate_mp3_chunks", side_effect=create_mp3),
+                patch("podcast.GEMINI_TTS_MAX_CHARS_PER_REQUEST", 15),
+                patch("podcast.GEMINI_TTS_MIN_REQUEST_INTERVAL_SECONDS", 0.0),
+                patch("podcast.convert_wav_chunks_to_mp3", side_effect=create_mp3),
             ):
                 with self.assertLogs("market_podcast", level="ERROR"):
                     with self.assertRaisesRegex(RuntimeError, "TTS failed"):
@@ -747,15 +804,25 @@ class EpisodeCacheTests(unittest.TestCase):
             self.assertTrue(mp3_path.is_file())
             self.assertFalse(cache_path.exists())
             self.assertTrue(transcript_path.is_file())
+            self.assertEqual(mp3_path.name, "市場20261123.mp3")
+            self.assertTrue(
+                transcript_path.read_text(encoding="utf-8").startswith(
+                    "市場20261123"
+                )
+            )
+            self.assertTrue(
+                (output_dir / "市場20261123_Spotify說明.txt").is_file()
+            )
 
 
 class SubjectReportTests(unittest.TestCase):
-    def test_retries_subject_report_until_repaired_response_has_citations(self) -> None:
+    def test_subject_report_is_generated_in_chunks_until_target_met(self) -> None:
         client = Mock()
+        chunk_one = "甲" * 900 + "[S01]"
+        chunk_two = "乙" * 900 + "[S01]"
         client.text_model.generate_content.side_effect = [
-            SimpleNamespace(text="初稿內容"),
-            SimpleNamespace(text="第一次修訂仍無來源標記。"),
-            SimpleNamespace(text="第二次修訂內容 [S01]"),
+            SimpleNamespace(text=chunk_one),
+            SimpleNamespace(text=chunk_two),
         ]
         source = SourceItem(
             source_id="S01",
@@ -772,9 +839,75 @@ class SubjectReportTests(unittest.TestCase):
             "quantum computing",
             date(2026, 11, 23),
             [source],
+            6,
         )
 
-        self.assertEqual(report, "第二次修訂內容 [S01]")
+        self.assertEqual(report, f"{chunk_one}\n\n{chunk_two}")
+        self.assertEqual(cited_source_ids, {"S01"})
+        self.assertEqual(client.text_model.generate_content.call_count, 2)
+        first_prompt = client.text_model.generate_content.call_args_list[0].kwargs[
+            "contents"
+        ]
+        self.assertIn("整份報告目標約 6 分鐘", first_prompt)
+        self.assertIn("900 至\n1080 個中文字", first_prompt)
+        second_prompt = client.text_model.generate_content.call_args_list[1].kwargs[
+            "contents"
+        ]
+        self.assertIn(chunk_one, second_prompt)
+        self.assertIn("避免重述前文", second_prompt)
+
+    def test_fails_when_generated_report_does_not_meet_duration_target(self) -> None:
+        client = Mock()
+        client.text_model.generate_content.return_value = SimpleNamespace(
+            text="短稿 [S01]"
+        )
+        source = SourceItem(
+            source_id="S01",
+            category="news",
+            source_name="CNBC",
+            title="Computing industry outlook",
+            url="https://example.com/computing",
+            published="2026-11-23",
+            summary="A report about computing.",
+        )
+
+        with self.assertRaisesRegex(RuntimeError, "at least 900 are needed"):
+            generate_subject_report(
+                client,
+                "quantum computing",
+                date(2026, 11, 23),
+                [source],
+                3,
+            )
+
+        self.assertEqual(client.text_model.generate_content.call_count, 2)
+
+    def test_retries_subject_report_until_repaired_response_has_citations(self) -> None:
+        client = Mock()
+        client.text_model.generate_content.side_effect = [
+            SimpleNamespace(text="初稿內容"),
+            SimpleNamespace(text="第一次修訂仍無來源標記。"),
+            SimpleNamespace(text="第二次修訂內容" + "甲" * 900 + " [S01]"),
+        ]
+        source = SourceItem(
+            source_id="S01",
+            category="news",
+            source_name="CNBC",
+            title="Computing industry outlook",
+            url="https://example.com/computing",
+            published="2026-11-23",
+            summary="A report about computing.",
+        )
+
+        report, cited_source_ids = generate_subject_report(
+            client,
+            "quantum computing",
+            date(2026, 11, 23),
+            [source],
+            3,
+        )
+
+        self.assertEqual(report, "第二次修訂內容" + "甲" * 900 + " [S01]")
         self.assertEqual(cited_source_ids, {"S01"})
         self.assertEqual(client.text_model.generate_content.call_count, 3)
         second_repair_prompt = client.text_model.generate_content.call_args_list[2].kwargs[
@@ -787,7 +920,10 @@ class SubjectReportTests(unittest.TestCase):
         client = Mock()
         client.text_model.generate_content.side_effect = [
             SimpleNamespace(text="初稿內容"),
-            SimpleNamespace(text="修訂內容 [S01]"),
+            SimpleNamespace(text="修訂內容" + "乙" * 900 + " [S01]"),
+            SimpleNamespace(text="丙" * 900 + " [S01]"),
+            SimpleNamespace(text="丁" * 900 + " [S01]"),
+            SimpleNamespace(text="戊" * 900 + " [S01]"),
         ]
         source = SourceItem(
             source_id="S01",
@@ -807,18 +943,29 @@ class SubjectReportTests(unittest.TestCase):
             12,
         )
 
-        self.assertEqual(report, "修訂內容 [S01]")
+        self.assertEqual(
+            report,
+            "修訂內容"
+            + "乙" * 900
+            + " [S01]\n\n"
+            + "丙" * 900
+            + " [S01]\n\n"
+            + "丁" * 900
+            + " [S01]\n\n"
+            + "戊" * 900
+            + " [S01]",
+        )
         self.assertEqual(cited_source_ids, {"S01"})
-        self.assertEqual(client.text_model.generate_content.call_count, 2)
+        self.assertEqual(client.text_model.generate_content.call_count, 5)
         prompt = client.text_model.generate_content.call_args_list[0].kwargs["contents"]
         self.assertIn("quantum computing", prompt)
         self.assertIn("依語意判斷", prompt)
-        self.assertIn("約 12 分鐘", prompt)
-        self.assertIn("8256 至 9120 個中文字", prompt)
+        self.assertIn("整份報告目標約 12 分鐘", prompt)
+        self.assertIn("900 至\n1080 個中文字", prompt)
         repair_prompt = client.text_model.generate_content.call_args_list[1].kwargs[
             "contents"
         ]
-        self.assertIn("維持原稿篇幅", repair_prompt)
+        self.assertIn("維持這一段至少 900 個中文字", repair_prompt)
 
     def test_stops_when_no_sources_are_relevant_to_the_subject(self) -> None:
         client = Mock()
@@ -905,15 +1052,18 @@ class SubjectReportTests(unittest.TestCase):
                     return_value=("分析內容 [S01]", {"S01"}),
                 ) as generate_report,
                 patch("podcast.synthesize_section", return_value=b"wav") as synthesize,
-                patch("podcast.concatenate_mp3_chunks", side_effect=create_mp3),
+                patch("podcast.convert_wav_chunks_to_mp3", side_effect=create_mp3),
             ):
                 mp3_path = create_subject_report("量子運算", output_dir)
 
-            self.assertTrue(mp3_path.name.startswith("主題報告EP1｜量子運算｜"))
+            self.assertEqual(
+                mp3_path.stem,
+                f"量子運算{datetime.now(TAIPEI):%Y%m%d}",
+            )
             self.assertTrue(mp3_path.is_file())
             transcript = mp3_path.with_suffix(".txt").read_text(encoding="utf-8")
             self.assertIn("分析內容 [S01]", transcript)
-            self.assertIn("主題報告｜量子運算｜", transcript)
+            self.assertTrue(transcript.startswith(mp3_path.stem))
             tts_transcript = mp3_path.with_name(
                 f"{mp3_path.stem}_TTS逐字稿.txt"
             ).read_text(encoding="utf-8")
@@ -948,6 +1098,33 @@ class SubjectReportTests(unittest.TestCase):
 
 
 class PodcastSynthesisTests(unittest.TestCase):
+    def test_tts_text_splitting_respects_limit_and_preserves_every_character(self) -> None:
+        text = "第一段內容，稍作停頓。第二段內容，繼續說明！此句沒有標點而且會超過上限"
+
+        chunks = split_tts_text(text, max_chars=8)
+
+        self.assertGreater(len(chunks), 1)
+        self.assertTrue(all(0 < len(chunk) <= 8 for chunk in chunks))
+        self.assertEqual("".join(chunks), text)
+
+    def test_tts_text_splitting_rejects_non_positive_limits(self) -> None:
+        with self.assertRaisesRegex(ValueError, "positive integer"):
+            split_tts_text("測試", max_chars=0)
+
+    def test_tts_requests_wait_to_respect_requests_per_minute(self) -> None:
+        client = Mock()
+        with (
+            patch("podcast._LAST_TTS_REQUEST_AT", 0.0),
+            patch("podcast.GEMINI_TTS_MIN_REQUEST_INTERVAL_SECONDS", 21.0),
+            patch("podcast.time.monotonic", side_effect=[10.0, 21.0]),
+            patch("podcast.time.sleep") as sleep,
+            patch("podcast.synthesize_section", return_value=b"wav"),
+        ):
+            result = _synthesize_tts_chunk(client, "測試")
+
+        self.assertEqual(result, b"wav")
+        sleep.assert_called_once_with(11.0)
+
     def test_mp3_duration_is_read_from_ffmpeg_metadata(self) -> None:
         completed = SimpleNamespace(
             stderr=(
@@ -964,44 +1141,45 @@ class PodcastSynthesisTests(unittest.TestCase):
         self.assertEqual(duration, 123.45)
         self.assertEqual(run.call_args.args[0][-1], "output.mp3")
 
-    def test_uses_fixed_edge_tts_voice_and_returns_mp3_audio(self) -> None:
-        async def audio_stream():
-            yield {"type": "SentenceBoundary", "text": "市場今天震盪。"}
-            yield {"type": "audio", "data": b"mp3-part-1"}
-            yield {"type": "audio", "data": b"mp3-part-2"}
+    def test_uses_configured_gemini_tts_voice_and_model(self) -> None:
+        client = Mock()
+        client.interactions.create.return_value = SimpleNamespace(
+            output_audio=SimpleNamespace(data=base64.b64encode(b"wav").decode())
+        )
 
         with self.assertLogs("market_podcast", level="INFO") as captured:
-            with patch(
-                "podcast.edge_tts.Communicate"
-            ) as communicate_factory:
-                communicate_factory.return_value.stream = audio_stream
-                result = synthesize_section(
+            result = synthesize_section(
+                client,
                 "主持人甲：市場今天震盪。\n主持人乙：我們接著看原因。",
-                )
+            )
 
-        self.assertEqual(result, b"mp3-part-1mp3-part-2")
-        communicate_factory.assert_called_once_with(
-            "市場今天震盪。\n我們接著看原因。",
-            EDGE_TTS_VOICE,
-        )
+        self.assertEqual(result, b"wav")
         self.assertTrue(
             any(
-                f"TTS request starting: engine=edge-tts, voice={EDGE_TTS_VOICE}"
-                in line
+                f"TTS request starting: model={GEMINI_TTS_MODEL}, "
+                f"host_voice={GEMINI_TTS_HOST_A_VOICE}" in line
                 for line in captured.output
             )
         )
+        call = client.interactions.create.call_args.kwargs
+        self.assertEqual(call["model"], GEMINI_TTS_MODEL)
+        self.assertEqual(
+            call["generation_config"]["speech_config"],
+            [{"voice": GEMINI_TTS_HOST_A_VOICE}],
+        )
+        self.assertEqual(
+            call["input"][0]["content"][0]["text"],
+            "市場今天震盪。\n我們接著看原因。",
+        )
 
-    def test_raises_when_edge_tts_returns_no_audio(self) -> None:
-        async def metadata_only_stream():
-            yield {"type": "SentenceBoundary", "text": "測試"}
+    def test_raises_when_gemini_tts_returns_no_audio(self) -> None:
+        client = Mock()
+        client.interactions.create.return_value = SimpleNamespace(
+            output_audio=SimpleNamespace(data=None)
+        )
 
-        with (
-            patch("podcast.edge_tts.Communicate") as communicate_factory,
-            self.assertRaisesRegex(RuntimeError, "did not return audio"),
-        ):
-            communicate_factory.return_value.stream = metadata_only_stream
-            synthesize_section("測試")
+        with self.assertRaisesRegex(RuntimeError, "did not return audio"):
+            synthesize_section(client, "測試")
 
 
 class EpisodeNamingTests(unittest.TestCase):
@@ -1026,7 +1204,7 @@ class EpisodeNamingTests(unittest.TestCase):
 
         self.assertEqual(len(summary), 100)
         self.assertIn("exceeded 100 characters", logs.output[0])
-        path = build_episode_mp3_path(Path("output"), 3, summary)
+        path = build_episode_mp3_path(Path("output"), summary, date(2026, 11, 23))
         self.assertLessEqual(len(summary), 100)
         self.assertEqual(path.suffix, ".mp3")
 
@@ -1074,34 +1252,37 @@ class EpisodeNamingTests(unittest.TestCase):
 
             self.assertEqual(next_episode_number(output_dir), 8)
 
-    def test_taiwan_episode_number_and_filename_are_separate(self) -> None:
+    def test_taiwan_episode_number_and_filename_uses_summary_and_date(self) -> None:
         with TemporaryDirectory() as directory:
             output_dir = Path(directory)
             (output_dir / "台股收盤EP2｜台股整理.mp3").touch()
 
             self.assertEqual(next_episode_number(output_dir, "tw"), 3)
             self.assertEqual(
-                build_episode_mp3_path(output_dir, 3, "台股整理", "tw").name,
-                "台股收盤EP3｜台股整理.mp3",
+                build_episode_mp3_path(
+                    output_dir, "台股整理", date(2026, 11, 30)
+                ).name,
+                "台股整理20261130.mp3",
             )
 
-    def test_subject_report_number_increments_for_same_subject(self) -> None:
-        with TemporaryDirectory() as directory:
-            output_dir = Path(directory)
-            (output_dir / "主題報告EP2｜量子運算｜20261120.mp3").touch()
-            (output_dir / "主題報告｜量子運算｜20261119.mp3").touch()
-            (output_dir / "主題報告EP5｜其他主題｜20261120.mp3").touch()
+    def test_mp3_path_uses_summary_and_compact_date(self) -> None:
+        path = build_episode_mp3_path(
+            Path("output"), "科技股震盪", date(2026, 11, 30)
+        )
 
-            self.assertEqual(
-                next_subject_report_number(output_dir, "量子運算"),
-                3,
-            )
-
-    def test_mp3_path_uses_windows_safe_fullwidth_separator(self) -> None:
-        path = build_episode_mp3_path(Path("output"), 3, "科技股震盪")
-
-        self.assertEqual(path.name, "美股盤後EP3｜科技股震盪.mp3")
+        self.assertEqual(path.name, "科技股震盪20261130.mp3")
         self.assertNotIn("|", path.name)
+
+    def test_episode_summary_removes_market_series_prefix(self) -> None:
+        client = Mock()
+        client.text_model.generate_content.return_value = SimpleNamespace(
+            text="「美股盤後EP2｜科技股震盪」"
+        )
+
+        self.assertEqual(
+            generate_episode_summary(client, ["逐字稿內容"]),
+            "科技股震盪",
+        )
 
 
 if __name__ == "__main__":

@@ -37,7 +37,7 @@ def next_run_at_or_after(now: datetime) -> datetime:
     if now.tzinfo is None:
         raise ValueError("now must be timezone-aware")
     local_now = now.astimezone(TAIPEI)
-    candidate = datetime.combine(local_now.date(), clock_time(6), tzinfo=TAIPEI)
+    candidate = datetime.combine(local_now.date(), clock_time(5), tzinfo=TAIPEI)
     if candidate < local_now:
         candidate += timedelta(days=1)
     while not is_taiwan_workday(candidate.date()):
@@ -51,11 +51,11 @@ def next_market_run_at_or_after(now: datetime) -> datetime:
     local_now = now.astimezone(TAIPEI)
     candidates = [
         datetime.combine(local_now.date(), clock_time(hour), tzinfo=TAIPEI)
-        for hour in (6, 17)
+        for hour in (5, 16)
     ]
     candidates = [candidate for candidate in candidates if candidate >= local_now]
     if candidates:
         return min(candidates)
     return datetime.combine(
-        local_now.date() + timedelta(days=1), clock_time(6), tzinfo=TAIPEI
+        local_now.date() + timedelta(days=1), clock_time(5), tzinfo=TAIPEI
     )
