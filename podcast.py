@@ -92,6 +92,15 @@ class TextGenerationResponse:
     text: str
 
 
+def normalize_source_markers(text: str) -> str:
+    return re.sub(
+        r"[\[［【〔（(]\s*(S\d+)\s*[\]］】〕）)]",
+        lambda match: f"[{match.group(1).upper()}]",
+        text,
+        flags=re.IGNORECASE,
+    )
+
+
 def build_adk_gemini_model(model: str, api_key: str | None = None) -> Gemini:
     client_kwargs: dict[str, Any] = {
         "http_options": {"api_version": "v1beta"},
@@ -324,6 +333,7 @@ def generate_script_section(
     text = getattr(response, "text", None)
     if not isinstance(text, str) or not text.strip():
         raise RuntimeError(f"Gemini did not return text for section {section_number}.")
+    text = normalize_source_markers(text)
     cited_source_ids = set(re.findall(r"\[(S\d+)\]", text))
     invalid_source_ids = cited_source_ids - source_ids
     repair_attempt = 0
@@ -380,6 +390,7 @@ def generate_script_section(
             raise RuntimeError(
                 f"Gemini did not return text for section {section_number}."
             )
+        text = normalize_source_markers(text)
         cited_source_ids = set(re.findall(r"\[(S\d+)\]", text))
         invalid_source_ids = cited_source_ids - source_ids
 
@@ -480,6 +491,12 @@ def generate_subject_report(
 {report_so_far}"""
         else:
             part_prompt += "請自然開場並展開主題，只輸出這一段正文。"
+        part_prompt += (
+            "\n\n引用格式：每項可驗證事實都要在句末附上對應來源標記，"
+            "並使用半形 ASCII 方括號，例如 [S01]。"
+            f"本次可用來源 ID：{', '.join(sorted(source_ids))}。"
+            "不要使用全形括號、網址或未列出的來源 ID。"
+        )
 
         response = _generate_content(
             client,
@@ -494,6 +511,7 @@ def generate_subject_report(
                 f"No collected sources are relevant to subject {subject!r}."
             )
 
+        text = normalize_source_markers(text)
         part_source_ids = set(re.findall(r"\[(S\d+)\]", text))
         invalid_source_ids = part_source_ids - source_ids
         repair_attempt = 0
@@ -531,8 +549,7 @@ def generate_subject_report(
             )
             retry_prompt = f"""{part_prompt}
 
-{citation_issue}請修正引用並維持這一段至少 {part_characters_min} 個中文字；
-只輸出修正後正文。
+{citation_issue}請重新撰寫整段並修正。每項可驗證事實都要在句末附上對應來源標記，且只能使用半形 ASCII 方括號，格式如 [S01]；本段可用來源 ID：{", ".join(sorted(source_ids))}。不要使用全形括號、網址或未列出的來源 ID。維持這一段至少 {part_characters_min} 個中文字；無法由來源支持的內容要刪除或明確說明資料不足。只輸出修正後正文。
 
 上一版草稿：
 {text}"""
@@ -548,6 +565,7 @@ def generate_subject_report(
                 raise RuntimeError(
                     f"No collected sources are relevant to subject {subject!r}."
                 )
+            text = normalize_source_markers(text)
             part_source_ids = set(re.findall(r"\[(S\d+)\]", text))
             invalid_source_ids = part_source_ids - source_ids
 
