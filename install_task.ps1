@@ -37,7 +37,7 @@ Register-ScheduledTask `
     -Action $Action `
     -Trigger $Trigger `
     -Settings $Settings `
-    -Description "Creates a Taiwan-workday US market podcast at 06:00 Asia/Taipei." `
+    -Description "Creates a Taiwan-workday US market podcast at 05:00 Asia/Taipei." `
     -Force | Out-Null
 Start-ScheduledTask -TaskName $TaskName
 Write-Output "Installed and started scheduled task '$TaskName'."

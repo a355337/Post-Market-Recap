@@ -83,14 +83,20 @@ jobs:
           SCHEDULE_CRON: ${{ github.event.schedule }}
         run: |
           if [[ "$GITHUB_EVENT_NAME" == "schedule" ]]; then
-            if [[ "$SCHEDULE_CRON" == "0 21 * * *" ]]; then
-              market_session="us"
-            elif [[ "$SCHEDULE_CRON" == "0 8 * * *" ]]; then
-              market_session="tw"
-            else
-              echo "Unknown schedule cron: $SCHEDULE_CRON" >&2
-              exit 1
-            fi
+            echo "Scheduled cron: $SCHEDULE_CRON"
+            case "$SCHEDULE_CRON" in
+              "0 21 * * *")
+                market_session="us"
+                ;;
+              "0 8 * * *")
+                market_session="tw"
+                ;;
+              *)
+                echo "Unknown schedule cron: $SCHEDULE_CRON" >&2
+                exit 1
+                ;;
+            esac
+            echo "Market session: $market_session"
             python podcast.py --once --yes --market-session "$market_session"
           else
             python podcast.py --subject "$SUBJECT" --minute "$MINUTE" --yes

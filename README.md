@@ -1,6 +1,6 @@
 # 台美股每日收盤 Podcast
 
-每天台灣時間早上 06:00 與下午 17:00，各產生一集約 30 分鐘的繁體中文單一主持人 Podcast。早上聚焦最近一個美股交易日，下午聚焦台股收盤；若對應市場休市，則整理近期台美新聞並展望該市場下一個開盤日。節目以 RSS／官方資料為來源，由 Google Agent Development Kit（ADK）中的 Gemini Agent 撰稿與合成 MP3；每集另存逐字稿與來源清單。
+每天台灣時間早上 05:00 與下午 16:00，各產生一集約 30 分鐘的繁體中文單一主持人 Podcast。早上聚焦最近一個美股交易日，下午聚焦台股收盤；若對應市場休市，則整理近期台美新聞並展望該市場下一個開盤日。節目以 RSS／官方資料為來源，由 Google Agent Development Kit（ADK）中的 Gemini Agent 撰稿與合成 MP3；每集另存逐字稿與來源清單。
 
 ## 安裝
 
@@ -77,7 +77,7 @@ Copy-Item .env.example .env
 
 ## GitHub Actions 自動生成與 GitHub Pages 發布
 
-GitHub Actions 每天在台灣時間 06:00（美股時段）及 17:00（台股時段）自動生成節目，包含週末與休市日；休市時改為整理近期台美新聞並展望下一個相應市場開盤日。也可在 GitHub 專案 **Actions → Generate and publish podcast → Run workflow** 輸入主題，手動生成主題報告。手動報告可設定 1 至 120 分鐘，預設 30 分鐘。
+GitHub Actions 每天在台灣時間 05:00（美股時段）及 16:00（台股時段）自動生成節目，包含週末與休市日；休市時改為整理近期台美新聞並展望下一個相應市場開盤日。也可在 GitHub 專案 **Actions → Generate and publish podcast → Run workflow** 輸入主題，手動生成主題報告。手動報告可設定 1 至 120 分鐘，預設 30 分鐘。
 
 首次使用前，請在 GitHub 專案 **Settings → Secrets and variables → Actions** 設定：
 
@@ -94,7 +94,7 @@ RSS feed 位址為 `https://<GitHub 帳號>.github.io/<repository>/feed.xml`，�
 
 ## 本機每日排程（備用）
 
-若不使用 GitHub Actions，也可讓程式在登入 Windows 時啟動，並由 Python 依 `Asia/Taipei` 時區每天等待早上六點與下午五點：
+若不使用 GitHub Actions，也可讓程式在登入 Windows 時啟動，並由 Python 依 `Asia/Taipei` 時區每天等待早上五點與下午四點：
 
 ```powershell
 .\install_task.ps1
@@ -122,7 +122,7 @@ Unregister-ScheduledTask -TaskName TaiwanMarketPodcast -Confirm:$false
 
 預設文字模型為 `gemini-3.5-flash-lite`，由 Google ADK Agent/Runner 呼叫；語音模型為 `gemini-3.5-flash-lite-tts`，並使用固定單人 Voice ID `voice_x3oo1ycwy9ne`，套用沉穩、理性的財經主播播報風格。SEC EDGAR User-Agent 固定於 `podcast.py`，並使用 `a355337@gmail.com` 作為聯絡 Email。若要行情代理報價，設定 [Twelve Data API key](https://twelvedata.com/)，每集會查詢 SPY、QQQ、DIA 三個 ETF。RSS 失敗會記錄警告；所有來源都無法取得時，程式會停止而不讓 Gemini 補猜資料。腳本會記錄實際音訊長度；播讀速度與模型生成內容會使每集長度略有差異。
 
-Google ADK 與 Google GenAI SDK 遇到 HTTP 429（速率限制）或 503（服務暫時無法使用）時，會最多嘗試 5 次（含首次請求），以指數退避加隨機抖動等待後重送，退避上限為 60 秒。其他錯誤直接回報。若重試仍失敗，手動 `--once` 會報錯結束；常駐排程會記錄錯誤，並於下一個台灣時間 06:00 或 17:00 時段再試。
+Google ADK 與 Google GenAI SDK 遇到 HTTP 429（速率限制）或 503（服務暫時無法使用）時，會最多嘗試 5 次（含首次請求），以指數退避加隨機抖動等待後重送，退避上限為 60 秒。其他錯誤直接回報。若重試仍失敗，手動 `--once` 會報錯結束；常駐排程會記錄錯誤，並於下一個台灣時間 05:00 或 16:00 時段再試。
 
 若文字模型未在單元稿中提供來源標記，程式會額外要求修訂一次，並重新驗證標記；修訂後仍無有效來源標記時會明確報錯。
 

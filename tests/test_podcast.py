@@ -227,8 +227,12 @@ class SchedulerTests(unittest.TestCase):
         ).read_text(encoding="utf-8")
 
         self.assertIn("TZ: Asia/Taipei", workflow)
-        self.assertIn('cron: "0 22 * * *"', workflow)
-        self.assertIn('cron: "0 9 * * *"', workflow)
+        self.assertIn('cron: "0 21 * * *"', workflow)
+        self.assertIn('cron: "0 8 * * *"', workflow)
+        self.assertIn('"0 21 * * *")', workflow)
+        self.assertIn('market_session="us"', workflow)
+        self.assertIn('"0 8 * * *")', workflow)
+        self.assertIn('market_session="tw"', workflow)
 
     def test_github_workflow_uploads_debug_artifacts_even_after_failure(self) -> None:
         workflow = (
@@ -244,17 +248,17 @@ class SchedulerTests(unittest.TestCase):
         self.assertIn("output/*_TTS逐字稿.txt", workflow)
         self.assertIn("retention-days: 30", workflow)
 
-    def test_next_run_uses_taipei_time_and_six_am(self) -> None:
-        now = datetime(2026, 11, 20, 5, 0, tzinfo=TAIPEI)
+    def test_next_run_uses_taipei_time_and_five_am(self) -> None:
+        now = datetime(2026, 11, 20, 4, 0, tzinfo=TAIPEI)
         next_run = next_run_at_or_after(now)
-        self.assertEqual(next_run.time(), time(6, 0, tzinfo=TAIPEI))
+        self.assertEqual(next_run.time(), time(5, 0, tzinfo=TAIPEI))
         self.assertEqual(next_run.date(), now.date())
 
-    def test_next_run_moves_to_future_on_or_after_six(self) -> None:
-        now = datetime(2026, 11, 20, 6, 1, tzinfo=TAIPEI)
+    def test_next_run_moves_to_future_on_or_after_five(self) -> None:
+        now = datetime(2026, 11, 20, 5, 1, tzinfo=TAIPEI)
         next_run = next_run_at_or_after(now)
         self.assertGreaterEqual(next_run, now)
-        self.assertEqual(next_run.hour, 6)
+        self.assertEqual(next_run.hour, 5)
         self.assertEqual(next_run.minute, 0)
 
     def test_naive_datetime_is_rejected(self) -> None:
@@ -270,20 +274,20 @@ class SchedulerTests(unittest.TestCase):
             date(2026, 11, 27),
         )
 
-    def test_market_schedule_runs_daily_at_six_and_seventeen(self) -> None:
-        before_six = datetime(2026, 11, 21, 5, 30, tzinfo=TAIPEI)
-        after_six = datetime(2026, 11, 21, 6, 1, tzinfo=TAIPEI)
-        after_seventeen = datetime(2026, 11, 21, 17, 1, tzinfo=TAIPEI)
+    def test_market_schedule_runs_daily_at_five_and_sixteen(self) -> None:
+        before_five = datetime(2026, 11, 21, 4, 30, tzinfo=TAIPEI)
+        after_five = datetime(2026, 11, 21, 5, 1, tzinfo=TAIPEI)
+        after_sixteen = datetime(2026, 11, 21, 16, 1, tzinfo=TAIPEI)
 
-        self.assertEqual(next_market_run_at_or_after(before_six).hour, 6)
-        self.assertEqual(next_market_run_at_or_after(after_six).hour, 17)
-        next_day_run = next_market_run_at_or_after(after_seventeen)
+        self.assertEqual(next_market_run_at_or_after(before_five).hour, 5)
+        self.assertEqual(next_market_run_at_or_after(after_five).hour, 16)
+        next_day_run = next_market_run_at_or_after(after_sixteen)
         self.assertEqual(next_day_run.date(), date(2026, 11, 22))
-        self.assertEqual(next_day_run.hour, 6)
+        self.assertEqual(next_day_run.hour, 5)
 
     def test_market_session_runs_even_on_weekends(self) -> None:
         output_dir = Path("output")
-        weekend = datetime(2026, 11, 21, 17, 0, tzinfo=TAIPEI)
+        weekend = datetime(2026, 11, 21, 16, 0, tzinfo=TAIPEI)
 
         with (
             patch("podcast.datetime") as datetime_mock,
