@@ -41,9 +41,14 @@ from podcast import (
     next_market_workday,
     next_run_at_or_after,
     _probe_mp3_duration,
+    _synthesize_tts_chunk,
     GEMINI_TTS_HOST_A_VOICE,
+    GEMINI_TTS_MAX_CHARS_PER_REQUEST,
+    GEMINI_TTS_MIN_REQUEST_INTERVAL_SECONDS,
     GEMINI_TTS_MODEL,
+    GEMINI_TTS_REQUESTS_PER_MINUTE,
     synthesize_section,
+    split_tts_text,
     confirm_gemini_settings,
     run_once,
 )
@@ -65,6 +70,18 @@ class AdkClientTests(unittest.TestCase):
         self.assertIn(f"TTS 模型：{GEMINI_TTS_MODEL}", output.getvalue())
         self.assertIn(
             f"主持人 Voice ID：{GEMINI_TTS_HOST_A_VOICE}",
+            output.getvalue(),
+        )
+        self.assertIn(
+            f"每分鐘最多 {GEMINI_TTS_REQUESTS_PER_MINUTE} 次",
+            output.getvalue(),
+        )
+        self.assertIn(
+            f"每次最多 {GEMINI_TTS_MAX_CHARS_PER_REQUEST} 字元",
+            output.getvalue(),
+        )
+        self.assertIn(
+            f"請求間隔 {GEMINI_TTS_MIN_REQUEST_INTERVAL_SECONDS:.0f} 秒",
             output.getvalue(),
         )
 
@@ -167,6 +184,24 @@ class AdkClientTests(unittest.TestCase):
         self.assertEqual(client.text_model.api_key, "test-key")
         self.assertIs(client.audio_client, client_factory.return_value)
 
+    def test_create_client_spaces_tts_retries_to_match_request_rate_limit(self) -> None:
+        with (
+            patch.dict("os.environ", {"GEMINI_API_KEY": "test-key"}, clear=True),
+            patch("podcast.build_adk_gemini_model"),
+            patch("podcast.genai.Client") as client_factory,
+        ):
+            _create_client()
+
+        retry_options = client_factory.call_args.kwargs["http_options"][
+            "retry_options"
+        ]
+        self.assertEqual(
+            retry_options["initial_delay"],
+            GEMINI_TTS_MIN_REQUEST_INTERVAL_SECONDS,
+        )
+        self.assertEqual(retry_options["attempts"], 5)
+        self.assertEqual(retry_options["http_status_codes"], [429, 503])
+
     def test_adk_agent_uses_configured_model_key_and_returns_final_text(self) -> None:
         final_event = SimpleNamespace(
             is_final_response=lambda: True,
@@ -247,6 +282,18 @@ class SchedulerTests(unittest.TestCase):
         self.assertIn("output/podcast.log", workflow)
         self.assertIn("output/*_TTS逐字稿.txt", workflow)
         self.assertIn("retention-days: 30", workflow)
+
+    def test_scheduled_workflow_skips_test_matrix_to_save_runner_minutes(self) -> None:
+        workflow = (
+            Path(__file__).resolve().parents[1]
+            / ".github"
+            / "workflows"
+            / "podcast.yml"
+        ).read_text(encoding="utf-8")
+
+        self.assertIn("if: github.event_name == 'workflow_dispatch'", workflow)
+        self.assertIn("needs.test.result == 'skipped'", workflow)
+        self.assertEqual(workflow.count("cache: pip"), 2)
 
     def test_next_run_uses_taipei_time_and_five_am(self) -> None:
         now = datetime(2026, 11, 20, 4, 0, tzinfo=TAIPEI)
@@ -729,6 +776,8 @@ class EpisodeCacheTests(unittest.TestCase):
                     "podcast.synthesize_section",
                     side_effect=[RuntimeError("TTS failed"), b"audio-1", b"audio-2"],
                 ) as synthesize,
+                patch("podcast.GEMINI_TTS_MAX_CHARS_PER_REQUEST", 15),
+                patch("podcast.GEMINI_TTS_MIN_REQUEST_INTERVAL_SECONDS", 0.0),
                 patch("podcast.convert_wav_chunks_to_mp3", side_effect=create_mp3),
             ):
                 with self.assertLogs("market_podcast", level="ERROR"):
@@ -1049,6 +1098,33 @@ class SubjectReportTests(unittest.TestCase):
 
 
 class PodcastSynthesisTests(unittest.TestCase):
+    def test_tts_text_splitting_respects_limit_and_preserves_every_character(self) -> None:
+        text = "第一段內容，稍作停頓。第二段內容，繼續說明！此句沒有標點而且會超過上限"
+
+        chunks = split_tts_text(text, max_chars=8)
+
+        self.assertGreater(len(chunks), 1)
+        self.assertTrue(all(0 < len(chunk) <= 8 for chunk in chunks))
+        self.assertEqual("".join(chunks), text)
+
+    def test_tts_text_splitting_rejects_non_positive_limits(self) -> None:
+        with self.assertRaisesRegex(ValueError, "positive integer"):
+            split_tts_text("測試", max_chars=0)
+
+    def test_tts_requests_wait_to_respect_requests_per_minute(self) -> None:
+        client = Mock()
+        with (
+            patch("podcast._LAST_TTS_REQUEST_AT", 0.0),
+            patch("podcast.GEMINI_TTS_MIN_REQUEST_INTERVAL_SECONDS", 21.0),
+            patch("podcast.time.monotonic", side_effect=[10.0, 21.0]),
+            patch("podcast.time.sleep") as sleep,
+            patch("podcast.synthesize_section", return_value=b"wav"),
+        ):
+            result = _synthesize_tts_chunk(client, "測試")
+
+        self.assertEqual(result, b"wav")
+        sleep.assert_called_once_with(11.0)
+
     def test_mp3_duration_is_read_from_ffmpeg_metadata(self) -> None:
         completed = SimpleNamespace(
             stderr=(

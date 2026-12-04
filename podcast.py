@@ -53,8 +53,11 @@ NO_RELEVANT_SUBJECT_SOURCES = "目前收集到的資料沒有與主題直接相�
 # Edit Gemini model and voice settings here.
 # GEMINI_TEXT_MODEL = "gemini-4-hydrogen"
 GEMINI_TEXT_MODEL = "gemini-3.5-flash-lite"
-GEMINI_TTS_MODEL = "gemini-3.5-flash-lite-tts"
+GEMINI_TTS_MODEL = "gemini-3.8-flash-tts"
 GEMINI_TTS_HOST_A_VOICE = "voice_x3oo1ycwy9ne"
+GEMINI_TTS_MAX_CHARS_PER_REQUEST = 3000
+GEMINI_TTS_REQUESTS_PER_MINUTE = 3
+GEMINI_TTS_MIN_REQUEST_INTERVAL_SECONDS = 21.0
 # SEC EDGAR requires a descriptive User-Agent with a real contact address.
 SEC_USER_AGENT = "TaiwanMarketPodcast/1.0 (a355337@gmail.com)"
 TTS_HOST_A_LABEL = "陳知衡"
@@ -80,6 +83,8 @@ EPISODE_SECTIONS = (
 )
 
 logger = logging.getLogger("market_podcast")
+_TTS_REQUEST_LOCK = threading.Lock()
+_LAST_TTS_REQUEST_AT: float | None = None
 
 
 @dataclass(frozen=True)
@@ -690,6 +695,137 @@ def prepare_tts_text(text: str) -> str:
     return re.sub(r"\s*\[S\d+\]", "", normalized).strip()
 
 
+def split_tts_text(
+    text: str, max_chars: int | None = None
+) -> list[str]:
+    if max_chars is None:
+        max_chars = GEMINI_TTS_MAX_CHARS_PER_REQUEST
+    if (
+        not isinstance(max_chars, int)
+        or isinstance(max_chars, bool)
+        or max_chars < 1
+    ):
+        raise ValueError("max_chars must be a positive integer.")
+    text = text.strip()
+    if not text:
+        return []
+
+    chunks: list[str] = []
+    current = ""
+
+    def append_piece(piece: str) -> None:
+        nonlocal current
+        if not piece:
+            return
+        if len(current) + len(piece) <= max_chars:
+            current += piece
+            return
+        if current:
+            chunks.append(current)
+            current = ""
+        if len(piece) <= max_chars:
+            current = piece
+            return
+
+        comma_parts = re.split(r"(?<=[，,、：:])", piece)
+        for comma_part in comma_parts:
+            if len(comma_part) > max_chars:
+                if current:
+                    chunks.append(current)
+                    current = ""
+                chunks.extend(
+                    comma_part[index : index + max_chars]
+                    for index in range(0, len(comma_part), max_chars)
+                )
+            elif len(current) + len(comma_part) <= max_chars:
+                current += comma_part
+            else:
+                chunks.append(current)
+                current = comma_part
+
+    for sentence in re.split(r"(?<=[。！？!?；;])|(?<=\n)", text):
+        append_piece(sentence)
+    if current:
+        chunks.append(current)
+    return chunks
+
+
+def _synthesize_tts_chunk(client: Any, text: str) -> bytes:
+    global _LAST_TTS_REQUEST_AT
+
+    with _TTS_REQUEST_LOCK:
+        now = time.monotonic()
+        if _LAST_TTS_REQUEST_AT is not None:
+            wait_seconds = GEMINI_TTS_MIN_REQUEST_INTERVAL_SECONDS - (
+                now - _LAST_TTS_REQUEST_AT
+            )
+            if wait_seconds > 0:
+                logger.info(
+                    "Waiting %.1f seconds to stay within Gemini TTS quota (%d requests/minute).",
+                    wait_seconds,
+                    GEMINI_TTS_REQUESTS_PER_MINUTE,
+                )
+                time.sleep(wait_seconds)
+        _LAST_TTS_REQUEST_AT = time.monotonic()
+        return synthesize_section(client, text)
+
+
+def _synthesize_tts_chunks(client: Any, text: str, operation: str) -> list[bytes]:
+    tts_chunks = split_tts_text(text)
+    if not tts_chunks:
+        raise ValueError(f"{operation} has no text to synthesize.")
+    logger.info(
+        "Split %s into %d TTS requests (maximum %d characters each; %d requests/minute).",
+        operation,
+        len(tts_chunks),
+        GEMINI_TTS_MAX_CHARS_PER_REQUEST,
+        GEMINI_TTS_REQUESTS_PER_MINUTE,
+    )
+    audio_chunks: list[bytes] = []
+    for chunk_number, audio_text in enumerate(tts_chunks, start=1):
+        logger.info(
+            "Synthesizing %s TTS chunk %d/%d (%d characters)",
+            operation,
+            chunk_number,
+            len(tts_chunks),
+            len(audio_text),
+        )
+        started_at = time.monotonic()
+        try:
+            audio = _run_with_progress_logging(
+                f"{operation} TTS synthesis chunk {chunk_number}/{len(tts_chunks)}",
+                lambda: _synthesize_tts_chunk(client, audio_text),
+            )
+        except KeyboardInterrupt:
+            logger.exception(
+                "%s TTS chunk %d/%d interrupted after %.1f seconds",
+                operation,
+                chunk_number,
+                len(tts_chunks),
+                time.monotonic() - started_at,
+            )
+            raise
+        except Exception:
+            logger.exception(
+                "%s TTS chunk %d/%d failed after %.1f seconds",
+                operation,
+                chunk_number,
+                len(tts_chunks),
+                time.monotonic() - started_at,
+            )
+            raise
+        logger.info(
+            "%s TTS chunk %d/%d completed in %.1f seconds (%d audio bytes)",
+            operation,
+            chunk_number,
+            len(tts_chunks),
+            time.monotonic() - started_at,
+            len(audio),
+        )
+        audio_chunks.append(audio)
+    return audio_chunks
+
+
 def synthesize_section(client: Any, text: str) -> bytes:
     text = normalize_host_labels(text)
     host_voice = GEMINI_TTS_HOST_A_VOICE
@@ -844,7 +980,7 @@ def _create_client() -> PodcastClient:
             "api_version": "v1beta",
             "retry_options": {
                 "attempts": GEMINI_RETRY_ATTEMPTS,
-                "initial_delay": GEMINI_RETRY_INITIAL_DELAY,
+                "initial_delay": GEMINI_TTS_MIN_REQUEST_INTERVAL_SECONDS,
                 "max_delay": GEMINI_RETRY_MAX_DELAY,
                 "exp_base": 2.0,
                 "jitter": 1.0,
@@ -961,49 +1097,8 @@ def create_episode(
         encoding="utf-8",
     )
 
-    split_point = (len(clean_tts_sections) + 1) // 2
-    tts_batches = [
-        batch
-        for batch in (
-            clean_tts_sections[:split_point],
-            clean_tts_sections[split_point:],
-        )
-        if batch
-    ]
-    audio_chunks: list[bytes] = []
-    for batch_number, sections in enumerate(tts_batches, start=1):
-        logger.info("Synthesizing TTS batch %d/%d", batch_number, len(tts_batches))
-        audio_text = "\n\n".join(sections)
-        started_at = time.monotonic()
-        try:
-            audio = _run_with_progress_logging(
-                f"TTS synthesis batch {batch_number}/{len(tts_batches)}",
-                lambda: synthesize_section(client, audio_text),
-            )
-        except KeyboardInterrupt:
-            logger.exception(
-                "TTS synthesis batch %d/%d interrupted after %.1f seconds",
-                batch_number,
-                len(tts_batches),
-                time.monotonic() - started_at,
-            )
-            raise
-        except Exception:
-            logger.exception(
-                "TTS synthesis batch %d/%d failed after %.1f seconds",
-                batch_number,
-                len(tts_batches),
-                time.monotonic() - started_at,
-            )
-            raise
-        logger.info(
-            "TTS synthesis batch %d/%d completed in %.1f seconds (%d audio bytes)",
-            batch_number,
-            len(tts_batches),
-            time.monotonic() - started_at,
-            len(audio),
-        )
-        audio_chunks.append(audio)
+    tts_text = "\n\n".join(section for section in clean_tts_sections if section)
+    audio_chunks = _synthesize_tts_chunks(client, tts_text, "Daily episode")
 
     duration = convert_wav_chunks_to_mp3(audio_chunks, mp3_path)
 
@@ -1111,10 +1206,7 @@ def create_subject_report(
     tts_transcript_path.write_text(audio_text + "\n", encoding="utf-8")
     started_at = time.monotonic()
     try:
-        audio = _run_with_progress_logging(
-            "Subject report TTS synthesis",
-            lambda: synthesize_section(client, audio_text),
-        )
+        audio_chunks = _synthesize_tts_chunks(client, audio_text, "Subject report")
     except KeyboardInterrupt:
         logger.exception(
             "Subject report TTS synthesis interrupted after %.1f seconds",
@@ -1127,7 +1219,7 @@ def create_subject_report(
             time.monotonic() - started_at,
         )
         raise
-    duration = convert_wav_chunks_to_mp3([audio], mp3_path)
+    duration = convert_wav_chunks_to_mp3(audio_chunks, mp3_path)
     transcript_characters = len(re.sub(r"\s+", "", audio_text))
     actual_minutes = duration / 60
     measured_characters_per_minute = transcript_characters / actual_minutes
@@ -1253,6 +1345,12 @@ def confirm_gemini_settings() -> None:
     print(f"  文字模型（Google ADK Agent）：{GEMINI_TEXT_MODEL}")
     print(f"  TTS 模型：{GEMINI_TTS_MODEL}")
     print(f"  主持人 Voice ID：{GEMINI_TTS_HOST_A_VOICE}")
+    print(
+        "  TTS 配額控制：每分鐘最多 "
+        f"{GEMINI_TTS_REQUESTS_PER_MINUTE} 次、每次最多 "
+        f"{GEMINI_TTS_MAX_CHARS_PER_REQUEST} 字元，請求間隔 "
+        f"{GEMINI_TTS_MIN_REQUEST_INTERVAL_SECONDS:.0f} 秒"
+    )
     response = input("確認無誤請按 Enter；輸入其他內容則取消啟動：").strip()
     if response:
         raise SystemExit("已取消啟動。請先確認 podcast.py 頂部的 Gemini／Google ADK 設定。")

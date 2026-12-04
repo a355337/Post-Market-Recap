@@ -120,9 +120,9 @@ Unregister-ScheduledTask -TaskName TaiwanMarketPodcast -Confirm:$false
 
 逐字稿會在開始 TTS 前寫入 `.txt` 並保留；實際送交 TTS 前也會將主持人標籤與來源標註清理乾淨，並另存為 `_TTS逐字稿.txt`。摘要、來源與逐字稿也會暫存為當日快取；若 TTS 失敗，重新執行會沿用快取，不必重新收集來源或生成逐字稿。整集成功後會刪除快取檔，但不會刪除逐字稿。
 
-預設文字模型為 `gemini-3.5-flash-lite`，由 Google ADK Agent/Runner 呼叫；語音模型為 `gemini-3.5-flash-lite-tts`，並使用固定單人 Voice ID `voice_x3oo1ycwy9ne`，套用沉穩、理性的財經主播播報風格。SEC EDGAR User-Agent 固定於 `podcast.py`，並使用 `a355337@gmail.com` 作為聯絡 Email。若要行情代理報價，設定 [Twelve Data API key](https://twelvedata.com/)，每集會查詢 SPY、QQQ、DIA 三個 ETF。RSS 失敗會記錄警告；所有來源都無法取得時，程式會停止而不讓 Gemini 補猜資料。腳本會記錄實際音訊長度；播讀速度與模型生成內容會使每集長度略有差異。
+預設文字模型為 `gemini-3.5-flash-lite`，由 Google ADK Agent/Runner 呼叫；TTS 使用 `gemini-3.8-flash-tts` 及固定單人 Voice ID `voice_x3oo1ycwy9ne`，套用沉穩、理性的財經主播播報風格。依目前 TTS 配額（3 RPM、10K TPM），逐字稿會在句子／段落邊界穩定切成每段最多 3,000 字元，必要時才在長句內切分；每個請求至少間隔 21 秒，依序合成後再依原順序合併音訊。每日兩集各不超過約 12,000 字元時，預計最多使用 8 次 TTS 請求，為 10 RPD 保留重試與其他工作的空間。SEC EDGAR User-Agent 固定於 `podcast.py`，並使用 `a355337@gmail.com` 作為聯絡 Email。若要行情代理報價，設定 [Twelve Data API key](https://twelvedata.com/)，每集會查詢 SPY、QQQ、DIA 三個 ETF。RSS 失敗會記錄警告；所有來源都無法取得時，程式會停止而不讓 Gemini 補猜資料。腳本會記錄實際音訊長度；播讀速度與模型生成內容會使每集長度略有差異。
 
-Google ADK 與 Google GenAI SDK 遇到 HTTP 429（速率限制）或 503（服務暫時無法使用）時，會最多嘗試 5 次（含首次請求），以指數退避加隨機抖動等待後重送，退避上限為 60 秒。其他錯誤直接回報。若重試仍失敗，手動 `--once` 會報錯結束；常駐排程會記錄錯誤，並於下一個台灣時間 05:00 或 16:00 時段再試。
+Google ADK 文字請求遇到 HTTP 429（速率限制）或 503（服務暫時無法使用）時，最多嘗試 5 次（含首次請求），初始退避 1 秒。TTS 的 429／503 重試同樣最多 5 次，但初始退避為 21 秒，配合每分鐘 3 次的配額；兩者都採指數退避並加隨機抖動，退避上限為 60 秒。其他錯誤直接回報。若重試仍失敗，手動 `--once` 會報錯結束；常駐排程會記錄錯誤，並於下一個台灣時間 05:00 或 16:00 時段再試。
 
 若文字模型未在單元稿中提供來源標記，程式會額外要求修訂一次，並重新驗證標記；修訂後仍無有效來源標記時會明確報錯。
 
@@ -135,3 +135,5 @@ ADK Agent 請求會在 `output/podcast.log` 記錄開始、完成耗時及失敗
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
+
+GitHub Actions 每日排程會略過兩版本 Python 測試矩陣，只執行生成與發布；手動 workflow dispatch 仍先跑完整測試矩陣。這可避免每月約 60 次排程重複啟動 120 個測試工作，並以 pip cache 減少測試與生成工作安裝依賴所需時間。TTS 方面，若每天兩集各切成 4 段，21 秒間隔最多增加約 63 秒／集，約 63 runner 分鐘／30 天；實際等待時間會扣除每次 API 請求本身的耗時。GitHub 免費執行分鐘數依帳號方案與 repository 可見度而異，請以 **Settings → Billing** 的實際用量為準。
