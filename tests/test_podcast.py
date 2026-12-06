@@ -463,12 +463,15 @@ class ScriptGenerationTests(unittest.TestCase):
             "市場",
             [source],
             "【前集逐字稿：2026-11-20】\n前集內容",
+            prior_sections=["開場已完整介紹隔夜美股跌幅。"],
         )
 
         prompt = client.text_model.generate_content.call_args.kwargs["contents"]
         self.assertIn("前集內容", prompt)
         self.assertIn("不得沿用其中的新聞或數字", prompt)
         self.assertIn("下方本段來源再次支持", prompt)
+        self.assertIn("開場已完整介紹隔夜美股跌幅", prompt)
+        self.assertIn("嚴格避免重述本集前文", prompt)
 
     def test_loads_only_latest_prior_transcripts(self) -> None:
         with TemporaryDirectory() as directory:
