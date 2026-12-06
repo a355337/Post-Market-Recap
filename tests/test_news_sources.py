@@ -70,6 +70,26 @@ class FeedParsingTests(unittest.TestCase):
 
 
 class SourceCollectionTests(unittest.TestCase):
+    def test_fed_primary_feed_failure_uses_fallback_feed(self) -> None:
+        def requester(url: str, user_agent: str) -> bytes:
+            if url == "https://www.federalreserve.gov/feeds/press_all.xml":
+                raise OSError("primary unavailable")
+            if url == "https://www.federalreserve.gov/feeds/press_monetary.xml":
+                return (
+                    b"<rss><channel><item><title>Fed fallback</title>"
+                    b"<link>https://example.com/fed-fallback</link></item></channel></rss>"
+                )
+            return b"<rss><channel></channel></rss>"
+
+        sources, issues = collect_sources(requester=requester)
+
+        self.assertTrue(
+            any(source.title == "Fed fallback" for source in sources)
+        )
+        self.assertTrue(
+            any("fallback feed used" in issue for issue in issues)
+        )
+
     def test_collects_rss_and_labels_quotes_without_exposing_api_key(self) -> None:
         feed_payloads = {
             "https://www.cnbc.com/id/100003114/device/rss/rss.html":

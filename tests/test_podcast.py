@@ -51,6 +51,9 @@ from podcast import (
     split_tts_text,
     confirm_gemini_settings,
     run_once,
+    chinese_weekday,
+    normalize_episode_section,
+    transcript_quality_issues,
 )
 
 
@@ -463,12 +466,40 @@ class ScriptGenerationTests(unittest.TestCase):
             "市場",
             [source],
             "【前集逐字稿：2026-11-20】\n前集內容",
+            prior_sections=["開場已完整介紹隔夜美股跌幅。"],
         )
 
         prompt = client.text_model.generate_content.call_args.kwargs["contents"]
         self.assertIn("前集內容", prompt)
         self.assertIn("不得沿用其中的新聞或數字", prompt)
         self.assertIn("下方本段來源再次支持", prompt)
+        self.assertIn("開場已完整介紹隔夜美股跌幅", prompt)
+        self.assertIn("嚴格避免重述本集前文", prompt)
+        self.assertIn("凡涉及離職機率", prompt)
+        self.assertIn("節目星期：星期一", prompt)
+
+    def test_normalizes_weekday_and_removes_extra_host_introductions(self) -> None:
+        text = "我是陳知衡。大家好，今天是星期六。接著討論市場風險。"
+        normalized = normalize_episode_section(
+            text,
+            3,
+            date(2026, 11, 23),
+        )
+        self.assertNotIn("我是陳知衡", normalized)
+        self.assertIn("星期一", normalized)
+        self.assertNotIn("星期六", normalized)
+
+    def test_quality_check_reports_duplicate_greetings_and_weekdays(self) -> None:
+        sections = [
+            "我是陳知衡。今天是星期一。",
+            "我是陳知衡。今天是星期六。",
+        ]
+        issues = transcript_quality_issues(
+            sections,
+            date(2026, 11, 23),
+        )
+        self.assertTrue(any("主持人自我介紹重複" in issue for issue in issues))
+        self.assertTrue(any("星期不一致" in issue for issue in issues))
 
     def test_loads_only_latest_prior_transcripts(self) -> None:
         with TemporaryDirectory() as directory:

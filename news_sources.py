@@ -30,6 +30,14 @@ RSS_FEEDS = (
     ),
     ("US Bureau of Labor Statistics", "https://www.bls.gov/feed/bls_latest.rss", "economics"),
 )
+RSS_FEED_FALLBACKS = {
+    "https://www.federalreserve.gov/feeds/press_all.xml": (
+        "https://www.federalreserve.gov/feeds/press_monetary.xml",
+    ),
+    "https://www.bls.gov/feed/bls_latest.rss": (
+        "https://www.bls.gov/feed/news.rss",
+    ),
+}
 MARKET_ETF_PROXIES = (
     ("SPY", "S&P 500 ETF proxy"),
     ("QQQ", "Nasdaq-100 ETF proxy"),
@@ -189,7 +197,28 @@ def collect_sources(
         try:
             collected.extend(parse_feed(requester(url, USER_AGENT), source_name, category))
         except (OSError, TimeoutError, ValueError, ET.ParseError) as error:
-            issues.append(f"{source_name}: {type(error).__name__}: {error}")
+            fallback_collected = False
+            for fallback_url in RSS_FEED_FALLBACKS.get(url, ()):
+                try:
+                    fallback_items = parse_feed(
+                        requester(fallback_url, USER_AGENT),
+                        source_name,
+                        category,
+                    )
+                except (OSError, TimeoutError, ValueError, ET.ParseError):
+                    continue
+                if fallback_items:
+                    collected.extend(fallback_items)
+                    fallback_collected = True
+                    break
+            if fallback_collected:
+                issues.append(
+                    f"{source_name}: primary feed unavailable; fallback feed used "
+                    f"(original: {type(error).__name__}: {error})"
+                )
+            else:
+                issues.append(f"{source_name}: {type(error).__name__}: {error}")
+                issues.append(f"{source_name}: all fallback feeds unavailable")
 
     search_subjects = tuple(
         query for query in (subject, *subjects) if query.strip()
