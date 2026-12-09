@@ -708,6 +708,42 @@ class ScriptGenerationTests(unittest.TestCase):
         self.assertIn("上一版草稿沒有任何來源標記", retry_prompt)
         self.assertIn("市場消息摘要。", retry_prompt)
 
+    def test_final_section_retry_recovers_after_citation_repairs(self) -> None:
+        client = Mock()
+        client.text_model.generate_content.side_effect = [
+            SimpleNamespace(text="市場消息摘要。"),
+            SimpleNamespace(text="第一次修訂仍沒有標記。"),
+            SimpleNamespace(text="第二次修訂仍沒有標記。"),
+            SimpleNamespace(text="第三次修訂仍沒有標記。"),
+            SimpleNamespace(text="市場消息摘要。[S01]"),
+        ]
+        source = SourceItem(
+            source_id="S01",
+            category="news",
+            source_name="Example News",
+            title="Market update",
+            url="https://example.com/market",
+            published="2026-11-20",
+            summary="Markets moved.",
+        )
+
+        text, cited_sources = generate_script_section(
+            client,
+            date(2026, 11, 20),
+            3,
+            "市場",
+            "市場消息",
+            [source],
+        )
+
+        self.assertEqual(text, "市場消息摘要。[S01]")
+        self.assertEqual(cited_sources, {"S01"})
+        self.assertEqual(client.text_model.generate_content.call_count, 5)
+        final_prompt = client.text_model.generate_content.call_args.kwargs["contents"]
+        self.assertIn("最後一次段落重試", final_prompt)
+        self.assertIn("以下來源 ID：[S01]", final_prompt)
+        self.assertIn("只能使用", final_prompt)
+
     def test_still_rejects_response_without_citations_after_bounded_retries(self) -> None:
         client = Mock()
         client.text_model.generate_content.side_effect = [
@@ -715,6 +751,7 @@ class ScriptGenerationTests(unittest.TestCase):
             SimpleNamespace(text="修訂後仍沒有標記。"),
             SimpleNamespace(text="第二次修訂仍沒有標記。"),
             SimpleNamespace(text="第三次修訂仍沒有標記。"),
+            SimpleNamespace(text="最後一次仍沒有標記。"),
         ]
         source = SourceItem(
             source_id="S01",
@@ -736,7 +773,7 @@ class ScriptGenerationTests(unittest.TestCase):
                 [source],
             )
 
-        self.assertEqual(client.text_model.generate_content.call_count, 4)
+        self.assertEqual(client.text_model.generate_content.call_count, 5)
 
     def test_retries_once_when_response_cites_unknown_source(self) -> None:
         client = Mock()
@@ -777,6 +814,7 @@ class ScriptGenerationTests(unittest.TestCase):
             SimpleNamespace(text="修訂後仍引用無效來源。[S98]"),
             SimpleNamespace(text="第二次修訂仍引用無效來源。[S97]"),
             SimpleNamespace(text="第三次修訂仍引用無效來源。[S96]"),
+            SimpleNamespace(text="最後一次仍引用無效來源。[S95]"),
         ]
         source = SourceItem(
             source_id="S01",
@@ -798,7 +836,7 @@ class ScriptGenerationTests(unittest.TestCase):
                 [source],
             )
 
-        self.assertEqual(client.text_model.generate_content.call_count, 4)
+        self.assertEqual(client.text_model.generate_content.call_count, 5)
 
 
 class EpisodeCacheTests(unittest.TestCase):

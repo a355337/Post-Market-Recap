@@ -390,6 +390,7 @@ def generate_script_section(
     cited_source_ids = set(re.findall(r"\[(S\d+)\]", text))
     invalid_source_ids = cited_source_ids - source_ids
     repair_attempt = 0
+    final_citation_retry_attempted = False
     while not cited_source_ids or invalid_source_ids:
         if invalid_source_ids:
             citation_issue = (
@@ -411,15 +412,54 @@ def generate_script_section(
                 section_number,
             )
         if repair_attempt >= GEMINI_CITATION_REPAIR_ATTEMPTS:
+            if not final_citation_retry_attempted:
+                final_citation_retry_attempted = True
+                available_source_ids = ", ".join(
+                    f"[{source_id}]" for source_id in sorted(source_ids)
+                )
+                logger.warning(
+                    "Gemini script section %d still has citation issues after "
+                    "%d repairs; requesting one final section retry.",
+                    section_number,
+                    repair_attempt,
+                )
+                final_retry_prompt = f"""{prompt}
+
+最後一次段落重試：前 {repair_attempt} 次修訂仍未提供有效來源引用。請只重寫這一段；每項事實至少附上可用來源標記，且只能使用以下來源 ID：{available_source_ids}。來源 ID 必須支持對應事實；資料不支持的內容請刪除或說明資料不足，不得猜測。只輸出修正後正文。
+
+{citation_issue}
+上一版草稿：
+{text}"""
+                response = _generate_content(
+                    client,
+                    f"script section {section_number} final citation retry",
+                    final_retry_prompt,
+                )
+                text = getattr(response, "text", None)
+                if not isinstance(text, str) or not text.strip():
+                    raise RuntimeError(
+                        f"Gemini did not return text for section {section_number}."
+                    )
+                text = normalize_episode_section(
+                    normalize_source_markers(text),
+                    section_number,
+                    episode_date,
+                )
+                cited_source_ids = set(re.findall(r"\[(S\d+)\]", text))
+                invalid_source_ids = cited_source_ids - source_ids
+                continue
+
             if invalid_source_ids:
                 raise RuntimeError(
                     f"Gemini cited unknown source IDs in section {section_number} "
-                    f"after {repair_attempt} citation repair attempts: "
+                    f"after {repair_attempt} citation repair attempts and one "
+                    "final section retry: "
                     + ", ".join(sorted(invalid_source_ids))
                 )
             raise RuntimeError(
                 f"Gemini returned no source citations for section {section_number} "
-                f"after {repair_attempt} citation repair attempts."
+                f"after {repair_attempt} citation repair attempts and one final "
+                "section retry."
             )
         repair_attempt += 1
         logger.info(
