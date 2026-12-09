@@ -1535,7 +1535,7 @@ def run_once(
 
 def run_scheduler(output_dir: Path) -> None:
     logger.info(
-        "Scheduler started; daily generation times are 05:00 (US) and 16:00 (Taiwan) Asia/Taipei."
+        "Scheduler started; daily generation times are 05:00 (US) and 14:30 (Taiwan) Asia/Taipei."
     )
     while True:
         next_run = next_market_run_at_or_after(datetime.now(TAIPEI))

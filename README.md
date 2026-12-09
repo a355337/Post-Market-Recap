@@ -1,6 +1,6 @@
 # 台美股每日收盤 Podcast
 
-每天台灣時間早上 05:00 與下午 16:00，各產生一集約 30 分鐘的繁體中文單一主持人 Podcast。早上聚焦最近一個美股交易日，下午聚焦台股收盤；若對應市場休市，則整理近期台美新聞並展望該市場下一個開盤日。節目以 RSS／官方資料為來源，由 Google Agent Development Kit（ADK）中的 Gemini Agent 撰稿與合成 MP3；每集另存逐字稿與來源清單。
+每天台灣時間早上 05:00 與下午 14:30，各產生一集約 30 分鐘的繁體中文單一主持人 Podcast。早上是台股開盤前四小時，聚焦最近一個美股交易日；下午是台股收盤後一小時，聚焦台股收盤。若對應市場休市，則整理近期台美新聞並展望該市場下一個開盤日。節目以 RSS／官方資料為來源，由 Google Agent Development Kit（ADK）中的 Gemini Agent 撰稿與合成 MP3；每集另存逐字稿與來源清單。
 
 ## 安裝
 
@@ -77,7 +77,7 @@ Copy-Item .env.example .env
 
 ## GitHub Actions 自動生成與 GitHub Pages 發布
 
-GitHub Actions 每天在台灣時間 05:00（美股時段）及 16:00（台股時段）自動生成節目，包含週末與休市日；休市時改為整理近期台美新聞並展望下一個相應市場開盤日。也可在 GitHub 專案 **Actions → Generate and publish podcast → Run workflow** 輸入主題，手動生成主題報告。手動報告可設定 1 至 120 分鐘，預設 30 分鐘。
+GitHub Actions 每天在台灣時間 05:00（台股開盤前四小時，聚焦美股）及 14:30（台股收盤後一小時，聚焦台股）自動生成節目，包含週末與休市日；休市時改為整理近期台美新聞並展望下一個相應市場開盤日。GitHub Actions 的排程時間以 UTC 設定，實際啟動可能因 GitHub 排程負載而延後。也可在 GitHub 專案 **Actions → Generate and publish podcast → Run workflow** 輸入主題，手動生成主題報告。手動報告可設定 1 至 120 分鐘，預設 30 分鐘。
 
 首次使用前，請在 GitHub 專案 **Settings → Secrets and variables → Actions** 設定：
 
@@ -94,7 +94,7 @@ RSS feed 位址為 `https://<GitHub 帳號>.github.io/<repository>/feed.xml`，�
 
 ## 本機每日排程（備用）
 
-若不使用 GitHub Actions，也可讓程式在登入 Windows 時啟動，並由 Python 依 `Asia/Taipei` 時區每天等待早上五點與下午四點：
+若不使用 GitHub Actions，也可讓程式在登入 Windows 時啟動，並由 Python 依 `Asia/Taipei` 時區每天等待 05:00（美股）與 14:30（台股）：
 
 ```powershell
 .\install_task.ps1
@@ -122,7 +122,7 @@ Unregister-ScheduledTask -TaskName TaiwanMarketPodcast -Confirm:$false
 
 預設文字模型為 `gemini-3.5-flash-lite`，由 Google ADK Agent/Runner 呼叫；TTS 使用 `gemini-3.8-flash-tts` 及固定單人 Voice ID `voice_x3oo1ycwy9ne`，套用沉穩、理性的財經主播播報風格。依目前 TTS 配額（3 RPM、10K TPM），逐字稿會在句子／段落邊界穩定切成每段最多 3,000 字元，必要時才在長句內切分；每個請求至少間隔 21 秒，依序合成後再依原順序合併音訊。每日兩集各不超過約 12,000 字元時，預計最多使用 8 次 TTS 請求，為 10 RPD 保留重試與其他工作的空間。SEC EDGAR User-Agent 固定於 `podcast.py`，並使用 `a355337@gmail.com` 作為聯絡 Email。若要行情代理報價，設定 [Twelve Data API key](https://twelvedata.com/)，每集會查詢 SPY、QQQ、DIA 三個 ETF。RSS 失敗會記錄警告；所有來源都無法取得時，程式會停止而不讓 Gemini 補猜資料。腳本會記錄實際音訊長度；播讀速度與模型生成內容會使每集長度略有差異。
 
-Google ADK 文字請求遇到 HTTP 429（速率限制）或 503（服務暫時無法使用）時，最多嘗試 5 次（含首次請求），初始退避 1 秒。TTS 的 429／503 重試同樣最多 5 次，但初始退避為 21 秒，配合每分鐘 3 次的配額；兩者都採指數退避並加隨機抖動，退避上限為 60 秒。其他錯誤直接回報。若重試仍失敗，手動 `--once` 會報錯結束；常駐排程會記錄錯誤，並於下一個台灣時間 05:00 或 16:00 時段再試。
+Google ADK 文字請求遇到 HTTP 429（速率限制）或 503（服務暫時無法使用）時，最多嘗試 5 次（含首次請求），初始退避 1 秒。TTS 的 429／503 重試同樣最多 5 次，但初始退避為 21 秒，配合每分鐘 3 次的配額；兩者都採指數退避並加隨機抖動，退避上限為 60 秒。其他錯誤直接回報。若重試仍失敗，手動 `--once` 會報錯結束；常駐排程會記錄錯誤，並於下一個台灣時間 05:00 或 14:30 時段再試。
 
 單元稿與主題報告都會驗證來源標記；若標記缺漏或引用不存在的來源 ID，程式最多要求修訂 3 次。每日單元稿若仍未通過，會再針對該段做 1 次最後重試，明確提供可用來源 ID；仍無有效標記就報錯並停止發布。主題報告修訂 3 次後仍無有效標記時也會明確報錯。常見全形括號標記（例如 `［S01］`、`【S01】`）會正規化為標準格式 `[S01]`，並照常驗證來源 ID。
 

@@ -268,10 +268,10 @@ class SchedulerTests(unittest.TestCase):
 
         self.assertIn("TZ: Asia/Taipei", workflow)
         self.assertIn('cron: "0 21 * * *"', workflow)
-        self.assertIn('cron: "0 8 * * *"', workflow)
+        self.assertIn('cron: "30 6 * * *"', workflow)
         self.assertIn('"0 21 * * *")', workflow)
         self.assertIn('market_session="us"', workflow)
-        self.assertIn('"0 8 * * *")', workflow)
+        self.assertIn('"30 6 * * *")', workflow)
         self.assertIn('market_session="tw"', workflow)
 
     def test_github_workflow_uploads_debug_artifacts_even_after_failure(self) -> None:
@@ -326,16 +326,28 @@ class SchedulerTests(unittest.TestCase):
             date(2026, 11, 27),
         )
 
-    def test_market_schedule_runs_daily_at_five_and_sixteen(self) -> None:
+    def test_market_schedule_runs_daily_at_five_and_fourteen_thirty(self) -> None:
         before_five = datetime(2026, 11, 21, 4, 30, tzinfo=TAIPEI)
         after_five = datetime(2026, 11, 21, 5, 1, tzinfo=TAIPEI)
-        after_sixteen = datetime(2026, 11, 21, 16, 1, tzinfo=TAIPEI)
+        after_fourteen_thirty = datetime(2026, 11, 21, 14, 31, tzinfo=TAIPEI)
 
-        self.assertEqual(next_market_run_at_or_after(before_five).hour, 5)
-        self.assertEqual(next_market_run_at_or_after(after_five).hour, 16)
-        next_day_run = next_market_run_at_or_after(after_sixteen)
+        self.assertEqual(
+            next_market_run_at_or_after(before_five),
+            datetime(2026, 11, 21, 5, 0, tzinfo=TAIPEI),
+        )
+        self.assertEqual(
+            next_market_run_at_or_after(after_five),
+            datetime(2026, 11, 21, 14, 30, tzinfo=TAIPEI),
+        )
+        self.assertEqual(
+            next_market_run_at_or_after(
+                datetime(2026, 11, 21, 14, 29, tzinfo=TAIPEI)
+            ),
+            datetime(2026, 11, 21, 14, 30, tzinfo=TAIPEI),
+        )
+        next_day_run = next_market_run_at_or_after(after_fourteen_thirty)
         self.assertEqual(next_day_run.date(), date(2026, 11, 22))
-        self.assertEqual(next_day_run.hour, 5)
+        self.assertEqual(next_day_run.time(), time(5, 0, tzinfo=TAIPEI))
 
     def test_market_session_runs_even_on_weekends(self) -> None:
         output_dir = Path("output")

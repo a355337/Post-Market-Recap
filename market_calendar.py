@@ -50,12 +50,12 @@ def next_market_run_at_or_after(now: datetime) -> datetime:
         raise ValueError("now must be timezone-aware")
     local_now = now.astimezone(TAIPEI)
     candidates = [
-        datetime.combine(local_now.date(), clock_time(hour), tzinfo=TAIPEI)
-        for hour in (5, 16)
+        datetime.combine(local_now.date(), clock_time(hour, minute), tzinfo=TAIPEI)
+        for hour, minute in ((5, 0), (14, 30))
     ]
     candidates = [candidate for candidate in candidates if candidate >= local_now]
     if candidates:
         return min(candidates)
     return datetime.combine(
-        local_now.date() + timedelta(days=1), clock_time(5), tzinfo=TAIPEI
+        local_now.date() + timedelta(days=1), clock_time(5, 0), tzinfo=TAIPEI
     )
