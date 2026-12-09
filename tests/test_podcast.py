@@ -36,6 +36,7 @@ from podcast import (
     is_taiwan_workday,
     is_market_workday,
     load_recent_episode_context,
+    normalize_source_markers,
     next_episode_number,
     next_market_run_at_or_after,
     next_market_workday,
@@ -53,6 +54,7 @@ from podcast import (
     run_once,
     chinese_weekday,
     normalize_episode_section,
+    prepare_tts_text,
     transcript_quality_issues,
 )
 
@@ -380,6 +382,80 @@ class ScriptGenerationTests(unittest.TestCase):
         self.assertIn("單一主持人獨白格式", prompt)
         self.assertIn("陳知衡", prompt)
         self.assertIn("沉穩、理性", prompt)
+        self.assertIn("同一事件只敘述一次", prompt)
+
+    def test_normalizes_multiple_source_markers_and_removes_them_from_tts(self) -> None:
+        normalized = normalize_source_markers("市場變化［S13，S15］，另有【S02】。")
+
+        self.assertEqual(normalized, "市場變化[S13] [S15]，另有[S02]。")
+        self.assertEqual(
+            prepare_tts_text("市場變化［S13，S15］，另提及 S07。"),
+            "市場變化，另提及。",
+        )
+
+    def test_rewrites_a_script_section_that_repeats_earlier_narration(self) -> None:
+        repeated_text = "FedNow 制度變化與銀行流動性的說明。" * 8
+        client = Mock()
+        client.text_model.generate_content.side_effect = [
+            SimpleNamespace(text=f"{repeated_text} [S01]"),
+            SimpleNamespace(text="本段改談新的市場資料與不同分析角度。[S01]"),
+        ]
+        source = SourceItem(
+            source_id="S01",
+            category="news",
+            source_name="Example News",
+            title="Market update",
+            url="https://example.com/market",
+            published="2026-11-23",
+            summary="Markets moved.",
+        )
+
+        text, cited_source_ids = generate_script_section(
+            client,
+            date(2026, 11, 23),
+            2,
+            "總體經濟",
+            "市場",
+            [source],
+            prior_sections=[repeated_text],
+        )
+
+        self.assertEqual(text, "本段改談新的市場資料與不同分析角度。[S01]")
+        self.assertEqual(cited_source_ids, {"S01"})
+        self.assertEqual(client.text_model.generate_content.call_count, 2)
+        retry_prompt = client.text_model.generate_content.call_args_list[1].kwargs[
+            "contents"
+        ]
+        self.assertIn("針對重複內容的重寫", retry_prompt)
+        self.assertIn("寧可縮短本段", retry_prompt)
+
+    def test_rejects_repeated_script_section_after_one_rewrite(self) -> None:
+        repeated_text = "FedNow 制度變化與銀行流動性的說明。" * 8
+        client = Mock()
+        client.text_model.generate_content.side_effect = [
+            SimpleNamespace(text=f"{repeated_text} [S01]"),
+            SimpleNamespace(text=f"{repeated_text} [S01]"),
+        ]
+        source = SourceItem(
+            source_id="S01",
+            category="news",
+            source_name="Example News",
+            title="Market update",
+            url="https://example.com/market",
+            published="2026-11-23",
+            summary="Markets moved.",
+        )
+
+        with self.assertRaisesRegex(RuntimeError, "repetitive content"):
+            generate_script_section(
+                client,
+                date(2026, 11, 23),
+                2,
+                "總體經濟",
+                "市場",
+                [source],
+                prior_sections=[repeated_text],
+            )
 
     def test_closed_market_prompt_summarizes_news_and_next_open_day(self) -> None:
         client = Mock()
@@ -500,6 +576,16 @@ class ScriptGenerationTests(unittest.TestCase):
         )
         self.assertTrue(any("主持人自我介紹重複" in issue for issue in issues))
         self.assertTrue(any("星期不一致" in issue for issue in issues))
+
+    def test_quality_check_reports_repeated_passages_between_sections(self) -> None:
+        repeated_text = "FedNow 制度變化與銀行流動性的說明。" * 8
+
+        issues = transcript_quality_issues(
+            [repeated_text, repeated_text],
+            date(2026, 11, 23),
+        )
+
+        self.assertTrue(any("內容疑似重複" in issue for issue in issues))
 
     def test_loads_only_latest_prior_transcripts(self) -> None:
         with TemporaryDirectory() as directory:

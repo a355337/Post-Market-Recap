@@ -93,9 +93,13 @@ class TextGenerationResponse:
 
 
 def normalize_source_markers(text: str) -> str:
+    def format_markers(match: re.Match[str]) -> str:
+        source_ids = re.findall(r"S\d+", match.group(1), flags=re.IGNORECASE)
+        return " ".join(f"[{source_id.upper()}]" for source_id in source_ids)
+
     return re.sub(
-        r"[\[［【〔（(]\s*(S\d+)\s*[\]］】〕）)]",
-        lambda match: f"[{match.group(1).upper()}]",
+        r"[\[［【〔（(]\s*((?:S\d+)(?:\s*[,，、;；]\s*S\d+)*)\s*[\]］】〕）)]",
+        format_markers,
         text,
         flags=re.IGNORECASE,
     )
@@ -262,6 +266,7 @@ def generate_script_section(
     next_open_day: date | None = None,
     prior_sections: list[str] | None = None,
     source_issues: list[str] | None = None,
+    _repetition_attempt: int = 0,
 ) -> tuple[str, set[str]]:
     if not sources:
         raise RuntimeError(
@@ -328,6 +333,14 @@ def generate_script_section(
             + "\n[中間單元內容省略]\n"
             + prior_section_context[-4500:]
         )
+    repetition_guidance = ""
+    if _repetition_attempt:
+        repetition_guidance = (
+            "這是針對重複內容的重寫：前文已完整說過的新聞、數字、人物、背景、"
+            "因果與結論都不可再述，即使本段來源再次提到同一事件也一樣。"
+            "只保留本段獨有的新事實或分析；若沒有新增資訊，寧可縮短本段，"
+            "不可重複內容來湊篇幅。"
+        )
     prompt = f"""請為台灣聽眾撰寫一段台美股財經 podcast 口播稿。
 節目日期：{episode_date.isoformat()}（台灣時間）
 節目星期：{chinese_weekday(episode_date)}
@@ -356,6 +369,8 @@ def generate_script_section(
 不要使用多位主持人、角色對話、主持人輪流或主持人姓名標籤；直接輸出連續的口語正文。
 各單元會依序合成為同一集節目，請遵守上述位置要求，避免重複其他單元、投資喊單、保證獲利或未經證實的傳聞。對市場變化提供平衡說明，不構成投資建議。
 嚴格避免重述本集前文已完整說過的同一新聞、同一數字、同一結論或同一論證；若本段來源只與前文重疊，就從不重複的角度補充，或縮寫成一句承接，並把篇幅留給本段真正不同的資料與分析。
+同一事件只敘述一次；跨單元若必須談到同一事件，只能說明新的關聯，不得重述人物、數字、背景或已講過的結論。若沒有足夠的新資料，寧可縮短，不可用重複內容填足篇幅。
+重寫要求：{repetition_guidance or "無。"}
 凡涉及離職機率、破解加密、未來行情、政策效果或市場情緒因果，必須區分「已確認事實」與「市場推測」，推測只能使用不確定措辭，不可寫成已發生或必然結果。
 日期與星期必須一致，只能使用節目星期欄位中的「{chinese_weekday(episode_date)}」，不得自行推算不同星期。
 只輸出正文；來源標記 [S01] 等會在逐字稿保留、播音前移除。不要輸出 Markdown、網址、製作說明或單元標題。
@@ -445,6 +460,34 @@ def generate_script_section(
     if not cited_source_ids:
         raise RuntimeError(
             f"Gemini returned no source citations for section {section_number}."
+        )
+    if prior_sections and any(
+        later_index == len(prior_sections)
+        for _, later_index in _repeated_section_pairs([*prior_sections, text])
+    ):
+        if _repetition_attempt:
+            raise RuntimeError(
+                f"Gemini returned repetitive content in section {section_number} "
+                "after one repetition repair attempt."
+            )
+        logger.warning(
+            "Gemini script section %d repeats earlier narration; requesting one rewrite.",
+            section_number,
+        )
+        return generate_script_section(
+            client,
+            episode_date,
+            section_number,
+            title,
+            topic,
+            sources,
+            recent_episode_context=recent_episode_context,
+            market_session=market_session,
+            market_is_open=market_is_open,
+            next_open_day=next_open_day,
+            prior_sections=prior_sections,
+            source_issues=source_issues,
+            _repetition_attempt=1,
         )
     return text.strip(), cited_source_ids
 
@@ -801,9 +844,22 @@ def transcript_quality_issues(
                 f"星期不一致：內容為 {actual_weekday}，節目日期為 {expected_weekday}"
             )
 
+    for earlier_index, later_index in _repeated_section_pairs(sections):
+        issues.append(
+            f"第 {earlier_index + 1} 段與第 {later_index + 1} 段內容疑似重複"
+        )
+
+    for issue in source_issues or []:
+        if "skipped" in issue.lower() or "HTTP" in issue or "network" in issue:
+            issues.append(f"來源取得異常：{issue}")
+    return list(dict.fromkeys(issues))
+
+
+def _repeated_section_pairs(sections: list[str]) -> list[tuple[int, int]]:
     normalized_sections = [
         re.sub(r"\s+", "", prepare_tts_text(section)) for section in sections
     ]
+    repeated_pairs: list[tuple[int, int]] = []
     for earlier_index, earlier in enumerate(normalized_sections):
         for later_index in range(earlier_index + 1, len(normalized_sections)):
             later = normalized_sections[later_index]
@@ -816,20 +872,22 @@ def transcript_quality_issues(
                 if earlier[offset : offset + 40] in later
             )
             if repeated >= 3:
-                issues.append(
-                    f"第 {earlier_index + 1} 段與第 {later_index + 1} 段內容疑似重複"
-                )
-
-    for issue in source_issues or []:
-        if "skipped" in issue.lower() or "HTTP" in issue or "network" in issue:
-            issues.append(f"來源取得異常：{issue}")
-    return list(dict.fromkeys(issues))
+                repeated_pairs.append((earlier_index, later_index))
+    return repeated_pairs
 
 
 def prepare_tts_text(text: str) -> str:
     """Return clean narration text for speech synthesis."""
-    normalized = normalize_host_labels(text)
-    return re.sub(r"\s*\[S\d+\]", "", normalized).strip()
+    normalized = normalize_source_markers(normalize_host_labels(text))
+    normalized = re.sub(r"\s*\[S\d+\]", "", normalized, flags=re.IGNORECASE)
+    normalized = re.sub(
+        r"(?<![A-Z0-9])S\d+(?![A-Z0-9])",
+        "",
+        normalized,
+        flags=re.IGNORECASE,
+    )
+    normalized = re.sub(r"\s+([，。！？；：、])", r"\1", normalized)
+    return normalized.strip()
 
 
 def split_tts_text(
