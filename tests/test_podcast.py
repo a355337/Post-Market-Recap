@@ -719,6 +719,9 @@ class ScriptGenerationTests(unittest.TestCase):
         retry_prompt = client.text_model.generate_content.call_args.kwargs["contents"]
         self.assertIn("上一版草稿沒有任何來源標記", retry_prompt)
         self.assertIn("市場消息摘要。", retry_prompt)
+        self.assertIn("逐句核對上一版與下方來源", retry_prompt)
+        self.assertIn("不能只在段落末尾集中列出來源", retry_prompt)
+        self.assertIn("來源標記是逐字稿 metadata", retry_prompt)
 
     def test_final_section_retry_recovers_after_citation_repairs(self) -> None:
         client = Mock()
@@ -754,7 +757,8 @@ class ScriptGenerationTests(unittest.TestCase):
         final_prompt = client.text_model.generate_content.call_args.kwargs["contents"]
         self.assertIn("最後一次段落重試", final_prompt)
         self.assertIn("以下來源 ID：[S01]", final_prompt)
-        self.assertIn("只能使用", final_prompt)
+        self.assertIn("不能為了通過驗證而任意加上來源 ID", final_prompt)
+        self.assertIn("來源標記是逐字稿 metadata", final_prompt)
 
     def test_still_rejects_response_without_citations_after_bounded_retries(self) -> None:
         client = Mock()
