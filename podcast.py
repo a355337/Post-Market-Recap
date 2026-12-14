@@ -58,6 +58,7 @@ GEMINI_TTS_HOST_A_VOICE = "voice_x3oo1ycwy9ne"
 GEMINI_TTS_MAX_CHARS_PER_REQUEST = 3000
 GEMINI_TTS_REQUESTS_PER_MINUTE = 3
 GEMINI_TTS_MIN_REQUEST_INTERVAL_SECONDS = 21.0
+GEMINI_TEXT_MIN_REQUEST_INTERVAL_SECONDS = 5.0
 # SEC EDGAR requires a descriptive User-Agent with a real contact address.
 SEC_USER_AGENT = "TaiwanMarketPodcast/1.0 (a355337@gmail.com)"
 TTS_HOST_A_LABEL = "陳知衡"
@@ -83,6 +84,8 @@ EPISODE_SECTIONS = (
 )
 
 logger = logging.getLogger("market_podcast")
+_TEXT_REQUEST_LOCK = threading.Lock()
+_LAST_TEXT_REQUEST_AT: float | None = None
 _TTS_REQUEST_LOCK = threading.Lock()
 _LAST_TTS_REQUEST_AT: float | None = None
 
@@ -115,7 +118,7 @@ def build_adk_gemini_model(model: str, api_key: str | None = None) -> Gemini:
         model=model,
         retry_options=types.HttpRetryOptions(
             attempts=GEMINI_RETRY_ATTEMPTS,
-            initial_delay=GEMINI_RETRY_INITIAL_DELAY,
+            initial_delay=GEMINI_TEXT_MIN_REQUEST_INTERVAL_SECONDS,
             max_delay=GEMINI_RETRY_MAX_DELAY,
             exp_base=2.0,
             jitter=1.0,
@@ -195,28 +198,46 @@ def _run_with_progress_logging(operation: str, request: Callable[[], Any]) -> An
 
 
 def _generate_content(client: Any, operation: str, prompt: str) -> Any:
+    global _LAST_TEXT_REQUEST_AT
+
     model = GEMINI_TEXT_MODEL
     started_at = time.monotonic()
     logger.info("Google ADK request started: %s (model=%s)", operation, model)
-    try:
-        response = _run_with_progress_logging(
-            f"Google ADK request {operation}",
-            lambda: client.text_model.generate_content(model=model, contents=prompt),
-        )
-    except KeyboardInterrupt:
-        logger.exception(
-            "Google ADK request interrupted: %s after %.1f seconds",
-            operation,
-            time.monotonic() - started_at,
-        )
-        raise
-    except Exception:
-        logger.exception(
-            "Google ADK request failed: %s after %.1f seconds",
-            operation,
-            time.monotonic() - started_at,
-        )
-        raise
+    with _TEXT_REQUEST_LOCK:
+        now = time.monotonic()
+        if _LAST_TEXT_REQUEST_AT is not None:
+            wait_seconds = GEMINI_TEXT_MIN_REQUEST_INTERVAL_SECONDS - (
+                now - _LAST_TEXT_REQUEST_AT
+            )
+            if wait_seconds > 0:
+                logger.info(
+                    "Waiting %.1f seconds to stay within Gemini text quota.",
+                    wait_seconds,
+                )
+                time.sleep(wait_seconds)
+        _LAST_TEXT_REQUEST_AT = time.monotonic()
+        try:
+            response = _run_with_progress_logging(
+                f"Google ADK request {operation}",
+                lambda: client.text_model.generate_content(
+                    model=model,
+                    contents=prompt,
+                ),
+            )
+        except KeyboardInterrupt:
+            logger.exception(
+                "Google ADK request interrupted: %s after %.1f seconds",
+                operation,
+                time.monotonic() - started_at,
+            )
+            raise
+        except Exception:
+            logger.exception(
+                "Google ADK request failed: %s after %.1f seconds",
+                operation,
+                time.monotonic() - started_at,
+            )
+            raise
     logger.info(
         "Google ADK request completed: %s in %.1f seconds",
         operation,
@@ -267,6 +288,7 @@ def generate_script_section(
     prior_sections: list[str] | None = None,
     source_issues: list[str] | None = None,
     _repetition_attempt: int = 0,
+    _repeated_section_numbers: tuple[int, ...] = (),
 ) -> tuple[str, set[str]]:
     if not sources:
         raise RuntimeError(
@@ -335,11 +357,15 @@ def generate_script_section(
         )
     repetition_guidance = ""
     if _repetition_attempt:
+        repeated_sections = "、".join(
+            str(section_number)
+            for section_number in _repeated_section_numbers
+        )
         repetition_guidance = (
-            "這是針對重複內容的重寫：前文已完整說過的新聞、數字、人物、背景、"
-            "因果與結論都不可再述，即使本段來源再次提到同一事件也一樣。"
-            "只保留本段獨有的新事實或分析；若沒有新增資訊，寧可縮短本段，"
-            "不可重複內容來湊篇幅。"
+            f"這是針對重複內容的重寫：上一版與本集第 {repeated_sections} 段"
+            "重複。請先比對該段，不能換句話重述相同事件、數字、人物、背景、"
+            "因果或結論。只從本段來源選取前文沒有的新事實或分析；若沒有"
+            "足夠的新資訊，寧可縮短本段，不可重複內容來湊篇幅。"
         )
     prompt = f"""請為台灣聽眾撰寫一段台美股財經 podcast 口播稿。
 節目日期：{episode_date.isoformat()}（台灣時間）
@@ -501,10 +527,14 @@ def generate_script_section(
         raise RuntimeError(
             f"Gemini returned no source citations for section {section_number}."
         )
-    if prior_sections and any(
-        later_index == len(prior_sections)
-        for _, later_index in _repeated_section_pairs([*prior_sections, text])
-    ):
+    repeated_section_numbers = tuple(
+        earlier_index + 1
+        for earlier_index, later_index in _repeated_section_pairs(
+            [*(prior_sections or []), text]
+        )
+        if later_index == len(prior_sections or [])
+    )
+    if repeated_section_numbers:
         if _repetition_attempt:
             raise RuntimeError(
                 f"Gemini returned repetitive content in section {section_number} "
@@ -528,6 +558,7 @@ def generate_script_section(
             prior_sections=prior_sections,
             source_issues=source_issues,
             _repetition_attempt=1,
+            _repeated_section_numbers=repeated_section_numbers,
         )
     return text.strip(), cited_source_ids
 

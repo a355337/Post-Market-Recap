@@ -60,6 +60,14 @@ from podcast import (
 
 
 class AdkClientTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.text_interval_patch = patch(
+            "podcast.GEMINI_TEXT_MIN_REQUEST_INTERVAL_SECONDS",
+            0,
+        )
+        self.text_interval_patch.start()
+        self.addCleanup(self.text_interval_patch.stop)
+
     def test_confirm_gemini_settings_waits_for_enter(self) -> None:
         with (
             patch("builtins.input", return_value="") as input_mock,
@@ -119,6 +127,25 @@ class AdkClientTests(unittest.TestCase):
             )
         )
 
+    def test_waits_between_text_generation_requests(self) -> None:
+        client = Mock()
+        client.text_model.generate_content.return_value = SimpleNamespace(text="ok")
+
+        with (
+            patch("podcast.GEMINI_TEXT_MIN_REQUEST_INTERVAL_SECONDS", 60),
+            patch("podcast._LAST_TEXT_REQUEST_AT", None),
+            patch(
+                "podcast._run_with_progress_logging",
+                side_effect=lambda _operation, request: request(),
+            ),
+            patch("podcast.time.sleep") as sleep,
+        ):
+            _generate_content(client, "first request", "prompt")
+            _generate_content(client, "second request", "prompt")
+
+        sleep.assert_called_once()
+        self.assertGreater(sleep.call_args.args[0], 0)
+
     def test_logs_traceback_when_adk_request_is_interrupted(self) -> None:
         client = Mock()
         client.text_model.generate_content.side_effect = KeyboardInterrupt
@@ -152,6 +179,7 @@ class AdkClientTests(unittest.TestCase):
 
     def test_configures_bounded_exponential_retries_for_retryable_errors(self) -> None:
         with (
+            patch("podcast.GEMINI_TEXT_MIN_REQUEST_INTERVAL_SECONDS", 5.0),
             patch("podcast.Gemini") as gemini_factory,
             patch("podcast.types.HttpRetryOptions") as retry_factory,
         ):
@@ -159,7 +187,7 @@ class AdkClientTests(unittest.TestCase):
 
         retry_factory.assert_called_once_with(
             attempts=5,
-            initial_delay=1.0,
+            initial_delay=5.0,
             max_delay=60.0,
             exp_base=2.0,
             jitter=1.0,
@@ -366,6 +394,14 @@ class SchedulerTests(unittest.TestCase):
 
 
 class ScriptGenerationTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.text_interval_patch = patch(
+            "podcast.GEMINI_TEXT_MIN_REQUEST_INTERVAL_SECONDS",
+            0,
+        )
+        self.text_interval_patch.start()
+        self.addCleanup(self.text_interval_patch.stop)
+
     def test_prompt_requests_one_host_monologue_format(self) -> None:
         client = Mock()
         client.text_model.generate_content.return_value = SimpleNamespace(
@@ -439,6 +475,7 @@ class ScriptGenerationTests(unittest.TestCase):
             "contents"
         ]
         self.assertIn("針對重複內容的重寫", retry_prompt)
+        self.assertIn("與本集第 1 段重複", retry_prompt)
         self.assertIn("寧可縮短本段", retry_prompt)
 
     def test_rejects_repeated_script_section_after_one_rewrite(self) -> None:
@@ -987,6 +1024,14 @@ class EpisodeCacheTests(unittest.TestCase):
 
 
 class SubjectReportTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.text_interval_patch = patch(
+            "podcast.GEMINI_TEXT_MIN_REQUEST_INTERVAL_SECONDS",
+            0,
+        )
+        self.text_interval_patch.start()
+        self.addCleanup(self.text_interval_patch.stop)
+
     def test_subject_report_is_generated_in_chunks_until_target_met(self) -> None:
         client = Mock()
         chunk_one = "甲" * 900 + "[S01]"
