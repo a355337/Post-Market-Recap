@@ -1,6 +1,6 @@
 # 台美股每日收盤 Podcast
 
-每天台灣時間早上 05:00 與下午 14:30，各產生一集約 30 分鐘的繁體中文單一主持人 Podcast。早上是台股開盤前四小時，聚焦最近一個美股交易日；下午是台股收盤後一小時，聚焦台股收盤。若對應市場休市，則整理近期台美新聞並展望該市場下一個開盤日。節目以 RSS／官方資料為來源，由 Google Agent Development Kit（ADK）中的 Gemini Agent 撰稿與合成 MP3；每集另存逐字稿與來源清單。
+每天台灣時間下午 14:00 產生一集約 30 分鐘的繁體中文單一主持人 Podcast，聚焦台股收盤。若對應市場休市，則整理近期台美新聞並展望台股下一個開盤日。節目以 RSS／官方資料為來源，由 Google Agent Development Kit（ADK）中的 Gemini Agent 撰稿與合成 MP3；每集另存逐字稿與來源清單。
 
 ## 安裝
 
@@ -62,7 +62,7 @@ Copy-Item .env.example .env
 .\.venv\Scripts\adk.exe web
 ```
 
-在 Web UI 選擇 `market_podcast_agent`。只有在明確要求生成時，Agent 才會執行每日節目或主題報告工具；工具會呼叫資料來源與 Gemini API，並在 `output/` 寫入音訊及逐字稿，可能產生 API 費用。每日自動節目分為早上美股時段與下午台股時段，主題報告預設 30 分鐘，可指定 1 至 120 分鐘。
+在 Web UI 選擇 `market_podcast_agent`。只有在明確要求生成時，Agent 才會執行每日節目或主題報告工具；工具會呼叫資料來源與 Gemini API，並在 `output/` 寫入音訊及逐字稿，可能產生 API 費用。每日自動節目固定在台灣時間下午 14:00，主題報告預設 30 分鐘，可指定 1 至 120 分鐘。
 
 ## 主題報告
 
@@ -77,7 +77,7 @@ Copy-Item .env.example .env
 
 ## GitHub Actions 自動生成與 GitHub Pages 發布
 
-GitHub Actions 每天在台灣時間 05:00（台股開盤前四小時，聚焦美股）及 14:30（台股收盤後一小時，聚焦台股）自動生成節目，包含週末與休市日；休市時改為整理近期台美新聞並展望下一個相應市場開盤日。GitHub Actions 的排程時間以 UTC 設定，實際啟動可能因 GitHub 排程負載而延後。也可在 GitHub 專案 **Actions → Generate and publish podcast → Run workflow** 輸入主題，手動生成主題報告。手動報告可設定 1 至 120 分鐘，預設 30 分鐘。
+GitHub Actions 每天在台灣時間 14:00 自動生成台股收盤節目，包含週末與休市日；休市時改為整理近期台美新聞並展望下一個台股開盤日。GitHub Actions 的排程時間以 UTC 設定，實際啟動可能因 GitHub 排程負載而延後。也可在 GitHub 專案 **Actions → Generate and publish podcast → Run workflow** 輸入主題，手動生成主題報告。手動報告可設定 1 至 120 分鐘，預設 30 分鐘。
 
 首次使用前，請在 GitHub 專案 **Settings → Secrets and variables → Actions** 設定：
 
@@ -94,13 +94,13 @@ RSS feed 位址為 `https://<GitHub 帳號>.github.io/<repository>/feed.xml`，�
 
 ## 本機每日排程（備用）
 
-若不使用 GitHub Actions，也可讓程式在登入 Windows 時啟動，並由 Python 依 `Asia/Taipei` 時區每天等待 05:00（美股）與 14:30（台股）：
+若不使用 GitHub Actions，也可讓程式在登入 Windows 時啟動，並由 Python 依 `Asia/Taipei` 時區每天在 14:00 等待執行台股收盤節目：
 
 ```powershell
 .\install_task.ps1
 ```
 
-此排程會在目前 Windows 使用者登入時啟動；排程器執行期間需保持該使用者登入。兩個時段都會生成節目，市場休市時會整理台美近期新聞並展望下一個開盤日。若要移除：
+此排程會在目前 Windows 使用者登入時啟動；排程器執行期間需保持該使用者登入。排程每天只會在台灣時間 14:00 生成台股收盤節目；市場休市時會整理台美近期新聞並展望下一個台股開盤日。若要移除：
 
 ```powershell
 Unregister-ScheduledTask -TaskName TaiwanMarketPodcast -Confirm:$false
@@ -120,9 +120,9 @@ Unregister-ScheduledTask -TaskName TaiwanMarketPodcast -Confirm:$false
 
 每日稿會檢查各單元是否重複前文；偵測到重複時會要求 Gemini 重寫一次，若仍重複就停止生成，避免把已知重複內容合成並發布。逐字稿會在開始 TTS 前寫入 `.txt` 並保留；實際送交 TTS 前會將主持人標籤、單一或多個來源標註（例如 `[S13, S15]`）及裸露的來源 ID 清理乾淨，並另存為 `_TTS逐字稿.txt`。摘要、來源與逐字稿也會暫存為當日快取；若 TTS 失敗，重新執行會沿用快取，不必重新收集來源或生成逐字稿。整集成功後會刪除快取檔，但不會刪除逐字稿。
 
-預設文字模型為 `gemini-3.5-flash-lite`，由 Google ADK Agent/Runner 呼叫；TTS 使用 `gemini-3.8-flash-tts` 及固定單人 Voice ID `voice_x3oo1ycwy9ne`，套用沉穩、理性的財經主播播報風格。依目前 TTS 配額（3 RPM、10K TPM），逐字稿會在句子／段落邊界穩定切成每段最多 3,000 字元，必要時才在長句內切分；每個請求至少間隔 21 秒，依序合成後再依原順序合併音訊。每日兩集各不超過約 12,000 字元時，預計最多使用 8 次 TTS 請求，為 10 RPD 保留重試與其他工作的空間。SEC EDGAR User-Agent 固定於 `podcast.py`，並使用 `a355337@gmail.com` 作為聯絡 Email。若要行情代理報價，設定 [Twelve Data API key](https://twelvedata.com/)，每集會查詢 SPY、QQQ、DIA 三個 ETF。RSS 失敗會記錄警告；所有來源都無法取得時，程式會停止而不讓 Gemini 補猜資料。腳本會記錄實際音訊長度；播讀速度與模型生成內容會使每集長度略有差異。
+預設文字模型為 `gemini-3.5-flash-lite`，由 Google ADK Agent/Runner 呼叫；TTS 使用 `gemini-3.8-flash-tts` 及固定單人 Voice ID `voice_x3oo1ycwy9ne`，套用沉穩、理性的財經主播播報風格。依目前 TTS 配額（3 RPM、10K TPM），逐字稿會在句子／段落邊界穩定切成每段最多 3,000 字元，必要時才在長句內切分；每個請求至少間隔 21 秒，依序合成後再依原順序合併音訊。每日一集不超過約 12,000 字元時，預計最多使用 4 次 TTS 請求，為 10 RPD 保留重試與其他工作的空間。SEC EDGAR User-Agent 固定於 `podcast.py`，並使用 `a355337@gmail.com` 作為聯絡 Email。若要行情代理報價，設定 [Twelve Data API key](https://twelvedata.com/)，每集會查詢 SPY、QQQ、DIA 三個 ETF。RSS 失敗會記錄警告；所有來源都無法取得時，程式會停止而不讓 Gemini 補猜資料。腳本會記錄實際音訊長度；播讀速度與模型生成內容會使每集長度略有差異。
 
-Google ADK 文字請求遇到 HTTP 429（速率限制）或 503（服務暫時無法使用）時，最多嘗試 5 次（含首次請求），初始退避 1 秒。TTS 的 429／503 重試同樣最多 5 次，但初始退避為 21 秒，配合每分鐘 3 次的配額；兩者都採指數退避並加隨機抖動，退避上限為 60 秒。其他錯誤直接回報。若重試仍失敗，手動 `--once` 會報錯結束；常駐排程會記錄錯誤，並於下一個台灣時間 05:00 或 14:30 時段再試。
+Google ADK 文字請求遇到 HTTP 429（速率限制）或 503（服務暫時無法使用）時，最多嘗試 5 次（含首次請求），初始退避 1 秒。TTS 的 429／503 重試同樣最多 5 次，但初始退避為 21 秒，配合每分鐘 3 次的配額；兩者都採指數退避並加隨機抖動，退避上限為 60 秒。其他錯誤直接回報。若重試仍失敗，手動 `--once` 會報錯結束；常駐排程會記錄錯誤，並於下一個台灣時間 14:00 時段再試。
 
 單元稿與主題報告都會驗證來源標記；若標記缺漏或引用不存在的來源 ID，程式最多要求修訂 3 次。每日單元稿若仍未通過，會再針對該段做 1 次最後重試，明確提供可用來源 ID；仍無有效標記就報錯並停止發布。主題報告修訂 3 次後仍無有效標記時也會明確報錯。常見全形括號標記（例如 `［S01］`、`【S01】`）會正規化為標準格式 `[S01]`，並照常驗證來源 ID。
 
@@ -136,4 +136,4 @@ ADK Agent 請求會在 `output/podcast.log` 記錄開始、完成耗時及失敗
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-GitHub Actions 每日排程會略過兩版本 Python 測試矩陣，只執行生成與發布；手動 workflow dispatch 仍先跑完整測試矩陣。這可避免每月約 60 次排程重複啟動 120 個測試工作，並以 pip cache 減少測試與生成工作安裝依賴所需時間。TTS 方面，若每天兩集各切成 4 段，21 秒間隔最多增加約 63 秒／集，約 63 runner 分鐘／30 天；實際等待時間會扣除每次 API 請求本身的耗時。GitHub 免費執行分鐘數依帳號方案與 repository 可見度而異，請以 **Settings → Billing** 的實際用量為準。
+GitHub Actions 每日排程會略過兩版本 Python 測試矩陣，只執行生成與發布；手動 workflow dispatch 仍先跑完整測試矩陣。這可避免每月約 30 次排程重複啟動 60 個測試工作，並以 pip cache 減少測試與生成工作安裝依賴所需時間。TTS 方面，若每天一集切成 4 檔，預計約 63 秒等待／集，實際等待時間會扣除每次 API 請求本身的耗時。GitHub 免費執行分鐘數依帳號方案與 repository 可見度而異，請以 **Settings → Billing** 的實際用量為準。

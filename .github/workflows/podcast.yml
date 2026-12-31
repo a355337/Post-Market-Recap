@@ -2,9 +2,8 @@ name: Generate and publish podcast
 
 on:
   schedule:
-    # 21:00 UTC is 05:00 the following day in Taipei; 06:30 UTC is 14:30.
-    - cron: "0 21 * * *"
-    - cron: "30 6 * * *"
+    # 06:00 UTC is 14:00 in Taipei.
+    - cron: "0 6 * * *"
   workflow_dispatch:
     inputs:
       subject:
@@ -90,18 +89,11 @@ jobs:
         run: |
           if [[ "$GITHUB_EVENT_NAME" == "schedule" ]]; then
             echo "Scheduled cron: $SCHEDULE_CRON"
-            case "$SCHEDULE_CRON" in
-              "0 21 * * *")
-                market_session="us"
-                ;;
-              "30 6 * * *")
-                market_session="tw"
-                ;;
-              *)
-                echo "Unknown schedule cron: $SCHEDULE_CRON" >&2
-                exit 1
-                ;;
-            esac
+            if [[ "$SCHEDULE_CRON" != "0 6 * * *" ]]; then
+              echo "Unknown schedule cron: $SCHEDULE_CRON" >&2
+              exit 1
+            fi
+            market_session="tw"
             echo "Market session: $market_session"
             python podcast.py --once --yes --market-session "$market_session"
           else

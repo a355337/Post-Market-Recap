@@ -1566,14 +1566,14 @@ def run_once(
 
 def run_scheduler(output_dir: Path) -> None:
     logger.info(
-        "Scheduler started; daily generation times are 05:00 (US) and 14:30 (Taiwan) Asia/Taipei."
+        "Scheduler started; daily generation time is 14:00 (Taiwan) Asia/Taipei."
     )
     while True:
         next_run = next_market_run_at_or_after(datetime.now(TAIPEI))
         delay = max(0.0, (next_run - datetime.now(TAIPEI)).total_seconds())
         logger.info("Next run: %s", next_run.isoformat())
         time.sleep(delay)
-        market_session = "us" if next_run.hour == 5 else "tw"
+        market_session = "tw"
         try:
             run_once(output_dir, market_session=market_session)
         except (APIError, OSError, RuntimeError, ValueError):
